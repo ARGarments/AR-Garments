@@ -628,7 +628,7 @@ export default function AdminProductsPage() {
 
   useEffect(() => {
     loadProducts();
-    fetch('/api/categories?active=true')
+    fetch('/api/categories?active=true', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : []))
       .then((data: CategoryOption[]) => {
         if (Array.isArray(data) && data.length > 0) {
@@ -738,9 +738,10 @@ export default function AdminProductsPage() {
       name: p.name || '',
       category: p.category || 'Sarees',
       categoryId: p.categoryId
+        || (p.subcategoryId ? categoryOptions.find((c) => c.id === p.subcategoryId)?.parentId : '')
         || categoryOptions.find((c) => !c.parentId && c.name === p.category)?.id
         || '',
-      subcategoryId: p.subcategoryId || '',
+      subcategoryId: p.subcategoryId || (p as any).subcategory_id || '',
       brand: p.brand || 'AR Garment',
       description: p.description || '',
       image: p.image || (existingImages[0] ?? ''),
@@ -1300,16 +1301,29 @@ export default function AdminProductsPage() {
 
             {/* Subcategory */}
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Subcategory <span className="text-red-500">*</span>
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-gray-700">
+                  Subcategory {categoryOptions.filter((c) => c.parentId === formData.categoryId).length > 0 ? <span className="text-red-500">*</span> : <span className="text-gray-400 font-normal">(Optional)</span>}
+                </label>
+                {formData.categoryId && (
+                  <span className="text-[10px] text-gray-400">
+                    {categoryOptions.filter((c) => c.parentId === formData.categoryId).length} subcategories available
+                  </span>
+                )}
+              </div>
               <select
                 value={formData.subcategoryId}
                 onChange={(e) => setFormData({ ...formData, subcategoryId: e.target.value })}
                 disabled={!formData.categoryId}
                 className="w-full px-3.5 py-2.5 bg-gray-50/50 border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#083028] focus:bg-white transition disabled:opacity-50"
               >
-                <option value="">Select subcategory</option>
+                <option value="">
+                  {formData.categoryId
+                    ? categoryOptions.filter((c) => c.parentId === formData.categoryId).length > 0
+                      ? 'Select subcategory'
+                      : 'No subcategories under this parent'
+                    : 'Select parent category first'}
+                </option>
                 {categoryOptions
                   .filter((c) => c.parentId === formData.categoryId)
                   .map((c) => (

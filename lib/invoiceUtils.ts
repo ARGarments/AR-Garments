@@ -321,23 +321,24 @@ export function generatePrintableInvoiceHtml(order: any): string {
     }
     .brand-col {
       display: flex;
-      align-items: flex-start;
-      gap: 12px;
+      align-items: center;
+      gap: 14px;
     }
-    .brand-logo {
-      width: 44px;
-      height: 44px;
-      background: #083028;
-      color: #C9972B;
-      font-family: serif;
-      font-size: 20px;
-      font-weight: 900;
+    .brand-logo-container {
+      height: 48px;
+      max-width: 130px;
       display: flex;
       align-items: center;
       justify-content: center;
-      border-radius: 8px;
-      border: 1px solid #C9972B;
       flex-shrink: 0;
+    }
+    .brand-logo-container img {
+      height: 44px;
+      width: auto;
+      max-width: 130px;
+      object-fit: contain;
+      display: block;
+      background: transparent;
     }
     .brand-info h1 {
       font-size: 17px;
@@ -525,7 +526,9 @@ export function generatePrintableInvoiceHtml(order: any): string {
     <!-- TOP HEADER: SELLER DETAILS -->
     <div class="header-bar">
       <div class="brand-col">
-        <div class="brand-logo">AR</div>
+        <div class="brand-logo-container">
+          <img src="/home-images/logo.png" alt="A R Garment" />
+        </div>
         <div class="brand-info">
           <h1>A R GARMENT</h1>
           <div class="tagline">Wholesale Garment Partner</div>

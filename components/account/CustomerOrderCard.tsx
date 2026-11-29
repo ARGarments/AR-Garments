@@ -2,8 +2,13 @@
 
 import Image from 'next/image';
 import { useState } from 'react';
-import { Ban, ExternalLink, Loader2, MapPin, Package, Truck, X, FileText } from 'lucide-react';
+import {
+  Ban, ExternalLink, Loader2, MapPin, Package, Truck, X, FileText,
+  CheckCircle2, RotateCcw, Clock, XCircle, AlertCircle
+} from 'lucide-react';
 import OrderInvoiceModal from '@/components/invoice/OrderInvoiceModal';
+import { useShippingSettings } from '@/context/ShippingSettingsContext';
+import { resolveZoneByPincode } from '@/lib/zoneShipping';
 import {
   canCustomerCancelOrder,
   type Order,
@@ -173,7 +178,14 @@ function OrderTotals({ order }: { order: Order }) {
         </div>
       )}
       <div className="flex justify-between gap-4 text-gray-600">
-        <span>Delivery charge</span>
+        <div>
+          <span>Delivery charge (ट्रांसपोर्ट चार्ज)</span>
+          {order.shipping > 0 && (
+            <p className="text-[9.5px] text-amber-800 font-medium mt-0.5">
+              Advance transport charge is non-refundable (नॉन-रिफंडेबल)
+            </p>
+          )}
+        </div>
         <span className={`font-bold ${order.shipping === 0 ? 'text-emerald-700' : 'text-gray-900'}`}>
           {order.shipping === 0 ? 'FREE' : formatCurrency(order.shipping)}
         </span>
@@ -196,6 +208,11 @@ export function OrderFulfillmentProgress({ order }: { order: Order }) {
         </p>
         {order.cancellationReason && (
           <p className="mt-1 text-xs text-red-600">Reason: {order.cancellationReason}</p>
+        )}
+        {order.shipping > 0 && (
+          <p className="mt-1.5 text-[11px] text-amber-900 bg-amber-100/60 p-2 rounded-lg border border-amber-200">
+            ⚠️ Advance transport charge ({formatCurrency(order.shipping)}) is non-refundable. / नोट: एडवांस ट्रांसपोर्ट चार्ज नॉन-रिफंडेबल (वापस नहीं होगा) है।
+          </p>
         )}
         {order.refundStatus === 'processed' && (
           <p className="mt-2 text-xs font-bold text-emerald-700">Refund processed successfully.</p>
@@ -340,16 +357,33 @@ export function OrderShipmentTracking({ order }: { order: Order }) {
 export function CustomerOrderCard({ order, onCancelled }: CustomerOrderCardProps) {
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [showCancellation, setShowCancellation] = useState(false);
-  const [reason, setReason] = useState<string>(CANCELLATION_REASONS[0]);
-  const [customReason, setCustomReason] = useState('');
+  const [cancelMessage, setCancelMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [cancellationError, setCancellationError] = useState<string | null>(null);
   const cancellable = canCustomerCancelOrder(order.status);
 
+  // Return window and return request state
+  const { zoneSettings } = useShippingSettings();
+  const matchedZone = resolveZoneByPincode(order.shippingAddress?.pincode || '', zoneSettings);
+  const returnWindowDays = matchedZone?.returnWindowDays ?? 0;
+  const isReturnActive = matchedZone?.isReturnEnabled !== false && returnWindowDays > 0;
+
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [returnMessage, setReturnMessage] = useState('');
+  const [returnError, setReturnError] = useState<string | null>(null);
+  const [submittingReturn, setSubmittingReturn] = useState(false);
+  const [currentReturnStatus, setCurrentReturnStatus] = useState<string>(order.returnStatus || 'none');
+  const [currentReturnReason, setCurrentReturnReason] = useState<string>(order.returnReason || '');
+
+  const deliveredDateStr = order.deliveredAt || order.updatedAt || order.createdAt;
+  const daysSinceDelivery = (Date.now() - new Date(deliveredDateStr).getTime()) / (1000 * 60 * 60 * 24);
+  const isWithinReturnWindow = isReturnActive && daysSinceDelivery <= returnWindowDays;
+  const returnCloseDate = new Date(new Date(deliveredDateStr).getTime() + returnWindowDays * 24 * 60 * 60 * 1000);
+
   const submitCancellation = async () => {
-    const selectedReason = reason === 'Other' ? customReason.trim() : reason;
+    const selectedReason = cancelMessage.trim();
     if (selectedReason.length < 3) {
-      setCancellationError('Please enter a short reason for cancelling.');
+      setCancellationError('Please write a reason for cancelling (at least 3 characters) / कृपया कैंसिल करने का कारण लिखें।');
       return;
     }
 
@@ -393,6 +427,40 @@ export function CustomerOrderCard({ order, onCancelled }: CustomerOrderCardProps
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const submitReturnRequest = async () => {
+    const text = returnMessage.trim();
+    if (text.length < 3) {
+      setReturnError('Please enter a return reason (at least 3 characters) / कृपया वापसी का कारण लिखें।');
+      return;
+    }
+
+    setSubmittingReturn(true);
+    setReturnError(null);
+    try {
+      const token = localStorage.getItem('ar_token');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const response = await fetch(`/api/orders/${encodeURIComponent(order.id)}/return`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ reason: text }),
+      });
+      const data = await response.json();
+      if (!response.ok || data.success !== true) {
+        throw new Error(data.error || 'Failed to submit return request.');
+      }
+
+      setCurrentReturnStatus('requested');
+      setCurrentReturnReason(text);
+      setShowReturnModal(false);
+    } catch (err) {
+      setReturnError(err instanceof Error ? err.message : 'Failed to submit return request.');
+    } finally {
+      setSubmittingReturn(false);
     }
   };
 
@@ -442,6 +510,70 @@ export function CustomerOrderCard({ order, onCancelled }: CustomerOrderCardProps
           </button>
         </div>
 
+        {/* ── Return Window Touchpoint for Delivered Orders (Image 2) ── */}
+        {order.status === 'Delivered' && (
+          <div className="border-t border-gray-100 pt-3">
+            {currentReturnStatus === 'requested' ? (
+              <div className="flex items-center gap-3 p-3.5 bg-amber-50 rounded-2xl border border-amber-200 text-amber-950">
+                <div className="w-8 h-8 rounded-xl bg-amber-600 text-white flex items-center justify-center font-bold shrink-0">
+                  <RotateCcw size={16} />
+                </div>
+                <div>
+                  <p className="text-xs font-black uppercase tracking-wide text-amber-900">
+                    Return Requested / वापसी का अनुरोध दर्ज है
+                  </p>
+                  <p className="text-xs text-amber-800 mt-0.5">
+                    Reason: &quot;{currentReturnReason}&quot;
+                  </p>
+                  <p className="text-[10px] text-gray-500 mt-0.5">
+                    Our team is reviewing your return request and will organize pickup shortly.
+                  </p>
+                </div>
+              </div>
+            ) : isReturnActive ? (
+              isWithinReturnWindow ? (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-emerald-50 rounded-2xl border border-emerald-300 shadow-xs">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-black text-emerald-950">
+                      <Clock size={15} className="text-emerald-700 shrink-0" />
+                      <span>
+                        Return Available Till: {returnWindowDays} Days ({formatMilestoneDate(returnCloseDate.toISOString())}) (केवल {returnWindowDays} दिन तक रिटर्न उपलब्ध है)
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-emerald-800 mt-0.5">
+                      Order delivery ke baad {returnWindowDays} din ke andar return kar sakte hain.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReturnError(null);
+                      setShowReturnModal(true);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black transition shadow-xs cursor-pointer active:scale-95 shrink-0"
+                  >
+                    <RotateCcw size={14} />
+                    <span>Return Order / वापस करें</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 text-xs text-gray-500 flex items-center gap-2">
+                  <Clock size={14} className="text-gray-400 shrink-0" />
+                  <span>Return window closed ({returnWindowDays}-day limit passed / रिटर्न अवधि समाप्त हो चुकी है)</span>
+                </div>
+              )
+            ) : (
+              <div className="p-3.5 bg-red-50 rounded-2xl border border-red-200 text-xs text-red-900 flex items-center gap-2.5">
+                <XCircle size={18} className="text-red-600 shrink-0" />
+                <div>
+                  <p className="font-black text-red-950">Return Not Available for this Zone / इस क्षेत्र में वापसी उपलब्ध नहीं है</p>
+                  <p className="text-[11px] text-red-700">Orders in this zone/pincode are non-returnable.</p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {cancellable && !showCancellation && (
           <div className="flex flex-col gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-gray-500">Need to stop this order before it is packed?</p>
@@ -483,37 +615,24 @@ export function CustomerOrderCard({ order, onCancelled }: CustomerOrderCardProps
             </div>
 
             <label htmlFor={`cancel-reason-${order.id}`} className="mt-4 block text-xs font-bold text-gray-800">
-              Reason for cancellation
+              Reason for cancellation / कैंसिल करने का कारण <span className="text-red-500">*</span>
             </label>
-            <select
+            <textarea
               id={`cancel-reason-${order.id}`}
-              value={reason}
+              value={cancelMessage}
               onChange={(event) => {
-                setReason(event.target.value);
+                setCancelMessage(event.target.value.slice(0, 300));
                 setCancellationError(null);
               }}
               disabled={submitting}
-              className="mt-1.5 min-h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-hidden focus:border-red-400 focus:ring-2 focus:ring-red-100 disabled:opacity-60"
-            >
-              {CANCELLATION_REASONS.map((option) => (
-                <option key={option} value={option}>{option}</option>
-              ))}
-            </select>
-
-            {reason === 'Other' && (
-              <textarea
-                value={customReason}
-                onChange={(event) => {
-                  setCustomReason(event.target.value.slice(0, 250));
-                  setCancellationError(null);
-                }}
-                disabled={submitting}
-                rows={2}
-                maxLength={250}
-                placeholder="Tell us why you are cancelling"
-                className="mt-2 w-full resize-none rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-hidden placeholder:text-gray-400 focus:border-red-400 focus:ring-2 focus:ring-red-100 disabled:opacity-60"
-              />
-            )}
+              rows={3}
+              maxLength={300}
+              placeholder="Tell us why you want to cancel this order / कृपया ऑर्डर कैंसिल करने का कारण यहाँ लिखें..."
+              className="mt-1.5 w-full resize-none rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100 disabled:opacity-60"
+            />
+            <p className="mt-1 text-[11px] text-gray-400 text-right">
+              {cancelMessage.length}/300 characters
+            </p>
 
             {cancellationError && (
               <p role="alert" className="mt-2 text-xs font-semibold text-red-700">{cancellationError}</p>
@@ -548,6 +667,88 @@ export function CustomerOrderCard({ order, onCancelled }: CustomerOrderCardProps
           isOpen={invoiceModalOpen}
           onClose={() => setInvoiceModalOpen(false)}
         />
+      )}
+
+      {/* ── Return Order Request Modal (Image 2 & 4) ── */}
+      {showReturnModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                  <RotateCcw size={18} />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-gray-900">Return Order / वापस करें</h3>
+                  <p className="text-[11px] text-gray-500 font-mono">Order #{order.id}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReturnModal(false)}
+                disabled={submittingReturn}
+                className="rounded-full p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="bg-amber-50/70 p-3 rounded-2xl border border-amber-200 text-xs text-amber-900">
+              <p className="font-bold">Return Window Policy: {returnWindowDays} Days</p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Return window valid till {formatMilestoneDate(returnCloseDate.toISOString())}.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor={`return-reason-${order.id}`} className="block text-xs font-bold text-gray-800 mb-1.5">
+                Why are you returning this product? / वापसी का कारण लिखें <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                id={`return-reason-${order.id}`}
+                value={returnMessage}
+                onChange={(e) => {
+                  setReturnMessage(e.target.value.slice(0, 400));
+                  setReturnError(null);
+                }}
+                disabled={submittingReturn}
+                rows={3}
+                maxLength={400}
+                placeholder="Please describe why you are returning this product (size issue, defect, wrong item, etc.)..."
+                className="w-full resize-none rounded-xl border border-gray-300 p-3 text-sm text-gray-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
+              />
+              <p className="mt-1 text-[11px] text-gray-400 text-right">
+                {returnMessage.length}/400 characters
+              </p>
+            </div>
+
+            {returnError && (
+              <p className="text-xs font-semibold text-red-600 bg-red-50 p-2.5 rounded-xl border border-red-200">
+                {returnError}
+              </p>
+            )}
+
+            <div className="flex gap-2 justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowReturnModal(false)}
+                disabled={submittingReturn}
+                className="px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100 rounded-xl"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={submitReturnRequest}
+                disabled={submittingReturn}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#083028] hover:bg-[#051e19] text-white rounded-xl text-xs font-black shadow-md disabled:opacity-50 cursor-pointer"
+              >
+                {submittingReturn && <Loader2 size={14} className="animate-spin" />}
+                <span>Submit Return Request / रिक्वेस्ट भेजें</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </article>
   );

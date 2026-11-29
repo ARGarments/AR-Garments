@@ -6,10 +6,15 @@
     "isActive": false,
     "isFreeDeliveryEnabled": true,
     "freeDeliveryThreshold": 600,
+    "isDeliveryFeeEnabled": true,
     "standardDeliveryFee": 50,
     "allowCod": true,
     "isOnlineDiscountEnabled": true,
     "onlinePaymentDiscount": 2,
+    "isReturnEnabled": true,
+    "returnWindowDays": 3,
+    "isExtraChargeEnabled": false,
+    "extraChargeAmount": 0,
     "customPincodes": [
       "211001",
       "211002",
@@ -29,7 +34,7 @@
       "211019"
     ],
     "sortOrder": 1,
-    "updatedAt": "2026-11-25T15:08:38.911Z"
+    "updatedAt": "2026-11-29T17:44:26.415Z"
   },
   {
     "id": "zone_dehat",
@@ -38,10 +43,15 @@
     "isActive": true,
     "isFreeDeliveryEnabled": true,
     "freeDeliveryThreshold": 2000,
+    "isDeliveryFeeEnabled": true,
     "standardDeliveryFee": 100,
     "allowCod": true,
     "isOnlineDiscountEnabled": true,
     "onlinePaymentDiscount": 3,
+    "isReturnEnabled": true,
+    "returnWindowDays": 3,
+    "isExtraChargeEnabled": false,
+    "extraChargeAmount": 0,
     "customPincodes": [
       "212101",
       "212104",
@@ -78,21 +88,26 @@
       "212412"
     ],
     "sortOrder": 2,
-    "updatedAt": "2026-11-25T15:08:38.911Z"
+    "updatedAt": "2026-11-29T17:44:26.415Z"
   },
   {
     "id": "zone_pan_india",
     "zoneName": "Zone 3: Pan India",
     "zoneNameHi": "पैन इंडिया",
     "isActive": true,
-    "isFreeDeliveryEnabled": true,
-    "freeDeliveryThreshold": 1600,
-    "standardDeliveryFee": 170,
+    "isFreeDeliveryEnabled": false,
+    "freeDeliveryThreshold": 3000,
+    "isDeliveryFeeEnabled": false,
+    "standardDeliveryFee": 500,
     "allowCod": true,
     "isOnlineDiscountEnabled": true,
-    "onlinePaymentDiscount": 5,
+    "onlinePaymentDiscount": 10,
+    "isReturnEnabled": true,
+    "returnWindowDays": 8,
+    "isExtraChargeEnabled": true,
+    "extraChargeAmount": 100,
     "customPincodes": [],
     "sortOrder": 3,
-    "updatedAt": "2026-11-25T15:08:38.911Z"
+    "updatedAt": "2026-11-29T17:44:26.415Z"
   }
 ]

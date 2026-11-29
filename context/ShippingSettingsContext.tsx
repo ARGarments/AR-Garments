@@ -6,6 +6,7 @@ import {
   DEFAULT_ZONE_SETTINGS,
   ZoneShippingSetting,
 } from '@/lib/zoneShipping';
+import { fetchJson } from '@/lib/clientRequest';
 
 interface ShippingSettingsContextValue {
   settings: ShippingSettings | null;
@@ -31,11 +32,7 @@ export function ShippingSettingsProvider({ children }: { children: ReactNode }) 
     setError(null);
 
     try {
-      const response = await fetch('/api/zone-active', { cache: 'no-store' });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || 'Unable to load shipping settings.');
-      }
+      const result = await fetchJson<ZoneShippingSetting[]>('/api/zone-active', { bypassCache: true, ttlMs: 0 });
 
       if (Array.isArray(result) && result.length > 0) {
         setZoneSettings(result);
@@ -49,7 +46,7 @@ export function ShippingSettingsProvider({ children }: { children: ReactNode }) 
           updatedAt: panIndia.updatedAt || null,
         });
       } else if (result && typeof result === 'object' && 'freeShippingThreshold' in result) {
-        setSettings(result as ShippingSettings);
+        setSettings(result as unknown as ShippingSettings);
         setZoneSettings(DEFAULT_ZONE_SETTINGS);
       } else {
         setZoneSettings(DEFAULT_ZONE_SETTINGS);
@@ -68,14 +65,23 @@ export function ShippingSettingsProvider({ children }: { children: ReactNode }) 
     void refreshSettings();
   }, [refreshSettings]);
 
-  // Re-fetch zone settings when user switches back to this tab from admin
+  // Re-fetch zone settings when user switches back to this tab or when another tab syncs
   useEffect(() => {
     const onFocus = () => {
       void refreshSettings();
     };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'ar_zone_status_sync') {
+        void refreshSettings();
+      }
+    };
     if (typeof window !== 'undefined') {
       window.addEventListener('focus', onFocus);
-      return () => window.removeEventListener('focus', onFocus);
+      window.addEventListener('storage', onStorage);
+      return () => {
+        window.removeEventListener('focus', onFocus);
+        window.removeEventListener('storage', onStorage);
+      };
     }
   }, [refreshSettings]);
 

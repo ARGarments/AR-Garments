@@ -10,6 +10,7 @@ import { useZonePriceRules } from '@/context/ZonePriceRulesContext';
 import { useToast } from '@/context/ToastContext';
 import { DEFAULT_ZONE_SETTINGS, ZoneShippingSetting } from '@/lib/zoneShipping';
 import { ZonePriceRule } from '@/lib/zonePriceMarkup';
+import { clearClientRequestCache } from '@/lib/clientRequest';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -83,14 +84,27 @@ export default function ShippingSettingsPage() {
     });
 
     try {
-      const updatedZones = zones.map((z, idx) => (idx === index ? { ...z, isActive: nextStatus } : z));
+      clearClientRequestCache('/api/zone-active');
+      clearClientRequestCache('/api/shipping-settings');
+
+      const updatedZone = { ...zone, isActive: nextStatus };
       const res = await fetch('/api/zone-active', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updatedZones),
+        body: JSON.stringify([updatedZone]),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to update zone status');
+
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(
+          'ar_zone_status_sync',
+          JSON.stringify({ id: zone.id, status: nextStatus, time: Date.now() })
+        );
+      }
+
+      await refreshSettings();
+
       toast.success(
         nextStatus
           ? `${zone.zoneName}: Delivery ON (Synced with Delivery Partners)`
@@ -112,6 +126,9 @@ export default function ShippingSettingsPage() {
   const handleSaveDelivery = async () => {
     setSaving(true); setSaveError(null);
     try {
+      clearClientRequestCache('/api/zone-active');
+      clearClientRequestCache('/api/shipping-settings');
+
       const res = await fetch('/api/zone-active', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -119,6 +136,14 @@ export default function ShippingSettingsPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save');
+
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(
+          'ar_zone_status_sync',
+          JSON.stringify({ zones, time: Date.now() })
+        );
+      }
+
       await refreshSettings();
       toast.success('Zone delivery settings saved!', { title: 'Settings Saved' });
     } catch (err: unknown) {
@@ -424,18 +449,45 @@ export default function ShippingSettingsPage() {
                           </div>
                         </div>
 
-                        {/* Standard Delivery Fee */}
+                        {/* Standard Delivery Fee with ON/OFF Toggle */}
                         <div>
-                          <label className="block text-[11px] font-bold text-gray-700 leading-tight mb-1.5">
-                            Standard Delivery Fee<br />
-                            <span className="text-[10px] text-gray-500 font-normal">(Fee on below-threshold orders):</span>
-                          </label>
-                          <div className="relative flex items-center">
-                            <span className="absolute left-3 text-sm font-bold text-gray-500">₹</span>
-                            <input type="number" min="0" step="5" value={zone.standardDeliveryFee}
-                              onChange={(e) => updateZoneField(index, 'standardDeliveryFee', parseFloat(e.target.value) || 0)}
-                              className="w-full pl-8 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#083028]" />
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <label className="text-[11px] font-bold text-gray-700 leading-tight">
+                              Standard Delivery Fee<br />
+                              <span className="text-[10px] text-gray-500 font-normal">(Fee on below-threshold orders):</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => updateZoneField(index, 'isDeliveryFeeEnabled', zone.isDeliveryFeeEnabled === false)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold transition-all shadow-2xs shrink-0 ${zone.isDeliveryFeeEnabled !== false
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
+                                }`}
+                            >
+                              <span className={`w-2 h-2 rounded-full ${zone.isDeliveryFeeEnabled !== false ? 'bg-white' : 'bg-gray-400'}`} />
+                              <span>{zone.isDeliveryFeeEnabled !== false ? 'ON' : 'OFF'}</span>
+                            </button>
                           </div>
+                          <div className="relative flex items-center">
+                            <span className={`absolute left-3 text-sm font-bold ${zone.isDeliveryFeeEnabled !== false ? 'text-gray-500' : 'text-gray-300'}`}>₹</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="5"
+                              disabled={zone.isDeliveryFeeEnabled === false}
+                              value={zone.isDeliveryFeeEnabled !== false ? zone.standardDeliveryFee : 0}
+                              onChange={(e) => updateZoneField(index, 'standardDeliveryFee', parseFloat(e.target.value) || 0)}
+                              className={`w-full pl-8 pr-3 py-2 border rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[#083028] transition ${zone.isDeliveryFeeEnabled !== false
+                                ? 'bg-gray-50 border-gray-200 text-gray-900 focus:bg-white'
+                                : 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
+                                }`}
+                            />
+                          </div>
+                          {zone.isDeliveryFeeEnabled === false && (
+                            <p className="text-[10px] text-emerald-700 font-medium mt-1">
+                              Standard delivery fee is OFF (no delivery charge).
+                            </p>
+                          )}
                         </div>
 
                         {/* Allow COD (Cash on Delivery) Toggle */}
@@ -506,16 +558,124 @@ export default function ShippingSettingsPage() {
                                 : '0% = No online payment discount for this zone.'}
                           </p>
                         </div>
+
+                        {/* Extra Transport & Buffer Charge with ON/OFF Toggle */}
+                        <div className={`p-3.5 border-2 rounded-2xl transition ${zone.isExtraChargeEnabled ? 'bg-orange-50/70 border-orange-200' : 'bg-gray-50/70 border-gray-200'}`}>
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <div>
+                              <span className={`text-xs font-black uppercase tracking-wider block ${zone.isExtraChargeEnabled ? 'text-orange-950' : 'text-gray-700'}`}>
+                                Transport Buffer / Extra Charge
+                              </span>
+                              <span className="text-[10px] text-gray-500 font-medium">
+                                Weight variance &amp; handling buffer
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => updateZoneField(index, 'isExtraChargeEnabled', !zone.isExtraChargeEnabled)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black transition-all shadow-xs shrink-0 cursor-pointer ${zone.isExtraChargeEnabled
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                : 'bg-gray-300 text-gray-700 hover:bg-gray-400'
+                                }`}
+                              title={`Click to toggle Extra Transport Charge ${zone.isExtraChargeEnabled ? 'OFF' : 'ON'} for ${zone.zoneName}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${zone.isExtraChargeEnabled ? 'bg-white' : 'bg-gray-500'}`} />
+                              <span>{zone.isExtraChargeEnabled ? 'ON' : 'OFF'}</span>
+                            </button>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block text-[11px] font-bold text-gray-700">
+                              Extra Transport Fee (₹)
+                            </label>
+                            <div className="relative flex items-center">
+                              <span className={`absolute left-3 text-sm font-bold ${zone.isExtraChargeEnabled ? 'text-orange-700' : 'text-gray-400'}`}>₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="10"
+                                placeholder="0"
+                                disabled={!zone.isExtraChargeEnabled}
+                                value={zone.extraChargeAmount ?? 0}
+                                onChange={(e) => updateZoneField(index, 'extraChargeAmount', Math.max(0, parseFloat(e.target.value) || 0))}
+                                className={`w-full pl-8 pr-3 py-2 border rounded-xl text-sm font-black focus:outline-none focus:ring-2 transition shadow-xs ${zone.isExtraChargeEnabled
+                                  ? 'bg-white border-orange-300 text-orange-950 focus:ring-orange-500'
+                                  : 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
+                                  }`}
+                              />
+                            </div>
+                            <p className={`text-[9.5px] mt-1 ${zone.isExtraChargeEnabled ? 'text-orange-800' : 'text-gray-500'}`}>
+                              {zone.isExtraChargeEnabled
+                                ? `Added to delivery fee (e.g. ₹${zone.standardDeliveryFee} + ₹${zone.extraChargeAmount ?? 0} = ₹${(zone.standardDeliveryFee || 0) + (zone.extraChargeAmount || 0)} total transport). Non-refundable for customer orders.`
+                                : 'Extra transport charge is turned OFF for this zone.'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Return Window Configuration with ON/OFF Toggle */}
+                        <div className={`p-3.5 border-2 rounded-2xl transition ${zone.isReturnEnabled !== false ? 'bg-amber-50/60 border-amber-200' : 'bg-red-50/60 border-red-200'}`}>
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <div>
+                              <span className={`text-xs font-black uppercase tracking-wider block ${zone.isReturnEnabled !== false ? 'text-amber-950' : 'text-red-900'}`}>
+                                RETURNS
+                              </span>
+
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => updateZoneField(index, 'isReturnEnabled', zone.isReturnEnabled === false)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black transition-all shadow-xs shrink-0 cursor-pointer ${zone.isReturnEnabled !== false
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                : 'bg-red-600 text-white hover:bg-red-700'
+                                }`}
+                              title={`Click to toggle returns ${zone.isReturnEnabled !== false ? 'OFF' : 'ON'} for ${zone.zoneName}`}
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                              <span>{zone.isReturnEnabled !== false ? 'ON' : 'OFF'}</span>
+                            </button>
+                          </div>
+
+                          {zone.isReturnEnabled !== false ? (
+                            <div className="space-y-1.5">
+                              <label className="block text-[11px] font-bold text-gray-700">
+                                Return Window
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="30"
+                                  step="1"
+                                  placeholder="0"
+                                  value={zone.returnWindowDays ?? 0}
+                                  onChange={(e) => updateZoneField(index, 'returnWindowDays', Math.max(0, parseInt(e.target.value) || 0))}
+                                  className="w-24 px-3 py-1.5 bg-white border border-amber-300 rounded-xl text-sm font-black text-amber-950 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-xs"
+                                />
+                                <span className="text-xs font-bold text-gray-600">Days</span>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-1">
+                              <p className="text-[11px] font-bold text-red-700 flex items-center gap-1">
+                                <span>✕</span> Return not allowed
+                              </p>
+                              <p className="text-[10px] text-red-600 font-medium">
+                                Return Not Available for this Zone
+                              </p>
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <div className={`p-2.5 rounded-xl text-[10px] leading-relaxed ${zone.isActive ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>
                         {zone.isActive ? (
                           <p>
                             ✓{' '}
                             {zone.isFreeDeliveryEnabled !== false
-                              ? <><strong>Free Delivery active</strong> on orders above ₹{zone.freeDeliveryThreshold}. Below: ₹{zone.standardDeliveryFee} fee.</>
-                              : <><strong>Free Delivery OFF</strong>: Flat ₹{zone.standardDeliveryFee} delivery fee applies.</>}
+                              ? <><strong>Free Delivery active</strong> on orders above ₹{zone.freeDeliveryThreshold}. Below: ₹{(zone.standardDeliveryFee || 0) + (zone.isExtraChargeEnabled ? (zone.extraChargeAmount || 0) : 0)} fee{zone.isExtraChargeEnabled && (zone.extraChargeAmount ?? 0) > 0 ? ` (₹${zone.standardDeliveryFee} + ₹${zone.extraChargeAmount} extra transport)` : ''}.</>
+                              : <><strong>Free Delivery OFF</strong>: Flat ₹{(zone.standardDeliveryFee || 0) + (zone.isExtraChargeEnabled ? (zone.extraChargeAmount || 0) : 0)} delivery fee applies{zone.isExtraChargeEnabled && (zone.extraChargeAmount ?? 0) > 0 ? ` (₹${zone.standardDeliveryFee} + ₹${zone.extraChargeAmount} extra transport)` : ''}.</>}
                             {zone.allowCod === false ? ' COD disabled.' : ''}
                             {zone.isOnlineDiscountEnabled !== false && (zone.onlinePaymentDiscount ?? 0) > 0 ? ` Online discount: ${zone.onlinePaymentDiscount}%.` : ''}
+                            {zone.isReturnEnabled !== false && (zone.returnWindowDays ?? 0) > 0 ? ` Return window: ${zone.returnWindowDays} days.` : ' Returns disabled.'}
                           </p>
                         ) : (
                           <p>✕ <strong>Zone Delivery OFF</strong>: Delivery is temporarily closed for this zone.</p>

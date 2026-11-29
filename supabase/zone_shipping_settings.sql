@@ -46,7 +46,7 @@ INSERT INTO public.zone_shipping_settings (
     'पैन इंडिया',
     true,
     3000.00,
-    120.00,
+    500.00,
     ARRAY[]::TEXT[],
     3
 )

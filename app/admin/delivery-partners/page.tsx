@@ -117,6 +117,23 @@ export default function DeliveryPartnersPage() {
   useEffect(() => {
     fetchPartners();
     fetchZones();
+
+    const handleFocus = () => {
+      fetchZones();
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'ar_zone_status_sync') {
+        fetchZones();
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   // ─── Partner Modal Handlers ───────────────────────────────────────────────
@@ -279,16 +296,49 @@ export default function DeliveryPartnersPage() {
     }
   };
 
-  const handleToggleZoneStatus = (zone: DeliveryZone) => {
+  const handleToggleZoneStatus = async (zone: DeliveryZone) => {
     const nextStatus = !zone.isActive;
-    // Pure local state toggle — does not reload or bounce back
+    // 1. Optimistic UI update
     setZones((prev) =>
       prev.map((z) => (z.id === zone.id ? { ...z, isActive: nextStatus } : z))
     );
-    setHasUnsavedZoneChanges(true);
-    toast.info(`${zone.name}: Set to ${nextStatus ? 'ON' : 'OFF'}. Click 'Save Changes' to apply.`, {
-      title: 'Zone Toggled',
-    });
+
+    try {
+      const res = await fetch('/api/admin/delivery-zones', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: zone.id,
+          zoneKey: zone.zoneKey,
+          name: zone.name,
+          isActive: nextStatus,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to update zone status');
+      }
+
+      // Sync across browser tabs/windows
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(
+          'ar_zone_status_sync',
+          JSON.stringify({ key: zone.zoneKey, status: nextStatus, time: Date.now() })
+        );
+      }
+
+      toast.success(
+        `${zone.name}: Delivery ${nextStatus ? 'OPEN (Active)' : 'CLOSED (Inactive)'} — Synced with Zone Active`,
+        { title: 'Zone Connected' }
+      );
+    } catch (err) {
+      // Revert on error
+      setZones((prev) =>
+        prev.map((z) => (z.id === zone.id ? { ...z, isActive: zone.isActive } : z))
+      );
+      const msg = err instanceof Error ? err.message : 'Network error updating zone';
+      toast.error(msg, { title: 'Sync Failed' });
+    }
   };
 
   const handleSaveAllZones = async () => {
@@ -622,24 +672,18 @@ export default function DeliveryPartnersPage() {
                             <button
                               type="button"
                               onClick={() => handleToggleZoneStatus(zone)}
-                              className={`relative inline-flex h-9 w-20 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none shadow-inner ${
-                                zone.isActive ? 'bg-[#1D68BD]' : 'bg-gray-400'
+                              className={`relative inline-flex h-8 w-16 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#083028] shadow-inner ${
+                                zone.isActive ? 'bg-emerald-600' : 'bg-gray-400'
                               }`}
-                              title={`Click to toggle ${zone.name} ${zone.isActive ? 'OFF' : 'ON'}`}
+                              title={`Click to toggle ${zone.name} ${zone.isActive ? 'OFF' : 'ON'} (Synced with Zone Active)`}
                             >
+                              <span className="sr-only">Toggle {zone.name}</span>
                               <span
-                                className={`pointer-events-none inline-block h-7 w-7 transform rounded-full bg-white shadow-md transition duration-200 ease-in-out flex items-center justify-center text-[10px] font-black ${
-                                  zone.isActive ? 'translate-x-12 text-[#1D68BD]' : 'translate-x-1 text-gray-600'
+                                className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition duration-200 ease-in-out flex items-center justify-center ${
+                                  zone.isActive ? 'translate-x-9 text-emerald-700' : 'translate-x-1 text-gray-500'
                                 }`}
                               >
-                                {zone.isActive ? 'ON' : 'OFF'}
-                              </span>
-                              <span
-                                className={`absolute text-[11px] font-black text-white uppercase select-none ${
-                                  zone.isActive ? 'left-2.5' : 'right-2.5'
-                                }`}
-                              >
-                                {zone.isActive ? 'ON' : 'OFF'}
+                                <span className="text-[9px] font-black">{zone.isActive ? 'ON' : 'OFF'}</span>
                               </span>
                             </button>
                           </div>

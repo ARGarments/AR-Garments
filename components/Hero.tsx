@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Image from 'next/image';
 import { HeroSlide, defaultHeroSlides } from '@/lib/adminData';
+import { fetchJson } from '@/lib/clientRequest';
 
 export default function Hero() {
   // Start with fallback slides immediately — no waiting, no blank screen
@@ -11,8 +12,7 @@ export default function Hero() {
   const [currentSlide, setCurrentSlide] = useState(0);
 
   useEffect(() => {
-    fetch('/api/hero-slides')
-      .then((res) => (res.ok ? res.json() : null))
+    fetchJson<Record<string, unknown>[]>('/api/hero-slides', { ttlMs: 30000 })
       .then((data) => {
         if (!Array.isArray(data) || data.length === 0) return; // keep fallback
         const mapped: HeroSlide[] = data.map((d: Record<string, unknown>) => ({

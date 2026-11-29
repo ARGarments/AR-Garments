@@ -387,7 +387,21 @@ function OrderSummary({
           </div>
         )}
         <div className="flex justify-between text-sm text-[#083028]/70">
-          <div><span>Delivery charge</span>{zoneResult && <p className="text-[10px] text-amber-800 font-semibold">{zoneResult.zoneLabel}</p>}</div>
+          <div>
+            <span>
+              {zoneResult?.baseDeliveryFee === 0 && (zoneResult?.extraTransportCharge ?? 0) > 0
+                ? 'Transport Charge'
+                : (zoneResult?.baseDeliveryFee ?? 0) > 0 && (zoneResult?.extraTransportCharge ?? 0) > 0
+                ? 'Delivery & Transport Charge'
+                : 'Delivery charge'}
+            </span>
+            {zoneResult && <p className="text-[10px] text-amber-800 font-semibold">{zoneResult.zoneLabel}</p>}
+            {shipping > 0 && zoneResult && zoneResult.baseDeliveryFee > 0 && zoneResult.extraTransportCharge > 0 ? (
+              <p className="text-[9.5px] text-gray-500">
+                (Standard ₹{zoneResult.baseDeliveryFee} + Transport ₹{zoneResult.extraTransportCharge})
+              </p>
+            ) : null}
+          </div>
           {zoneResult?.isClosed ? (
             <span className="text-xs font-black text-red-700 bg-red-100 border border-red-300 px-2 py-0.5 rounded">
               CLOSED / सेवा बंद
@@ -410,6 +424,14 @@ function OrderSummary({
           <p className="text-xs text-green-600 flex items-center gap-1">
             <BadgeCheck size={12} /> Free shipping applied!
           </p>
+        )}
+        {shippingReady && shipping > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-2 text-[10.5px] text-amber-900 leading-snug">
+            <span className="font-bold block text-amber-950">⚠️ Advance transport charge is strictly non-refundable</span>
+            <span className="text-[9.5px] text-amber-800 block mt-0.5">
+              (एडवांस ट्रांसपोर्ट चार्ज नॉन-रिफंडेबल है - ऑर्डर कैंसिल होने पर भाड़ा रिफंड नहीं होगा)
+            </span>
+          </div>
         )}
         <div className="border-t border-[#083028]/10 pt-2.5 flex justify-between font-bold text-[#083028]">
           <span>Final payable</span>
@@ -588,7 +610,7 @@ export default function CheckoutPage() {
   }, [checkoutItems]);
 
   const checkoutZoneResult = calculateZoneDelivery(
-    standardSubtotal, // only standard items for free-delivery threshold
+    checkoutSubtotal, // Count total cart value dynamically against zone threshold
     form.pincode,
     zoneSettings && zoneSettings.length > 0 ? zoneSettings : DEFAULT_ZONE_SETTINGS
   );
@@ -753,7 +775,16 @@ export default function CheckoutPage() {
 
   function updateField(field: keyof DeliveryForm) {
     return (value: string) => {
-      setForm((prev) => ({ ...prev, [field]: value }));
+      setForm((prev) => {
+        const next = { ...prev, [field]: value };
+        if (field === 'pincode' && value.trim().length === 6) {
+          try {
+            localStorage.setItem('ar_user_pincode_info', JSON.stringify({ pincode: value.trim(), city: next.city }));
+            window.dispatchEvent(new Event('storage'));
+          } catch {}
+        }
+        return next;
+      });
       if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
     };
   }
@@ -1059,8 +1090,9 @@ export default function CheckoutPage() {
 
                 <div className="p-5 space-y-3">
                   {/* COD */}
-                  <label
-                    className={`flex items-center gap-4 border-2 rounded-xl px-4 py-3.5 transition-all select-none
+                  <div
+                    onClick={() => { if (isCodAllowed) setPaymentMethod('cod'); }}
+                    className={`border-2 rounded-xl p-4 transition-all select-none
                       ${!isCodAllowed
                         ? 'border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed'
                         : paymentMethod === 'cod'
@@ -1068,28 +1100,71 @@ export default function CheckoutPage() {
                           : 'border-[#083028]/15 hover:border-[#083028]/40 cursor-pointer'
                       }`}
                   >
-                    <input
-                      type="radio"
-                      name="payment"
-                      value="cod"
-                      disabled={!isCodAllowed}
-                      checked={paymentMethod === 'cod' && isCodAllowed}
-                      onChange={() => { if (isCodAllowed) setPaymentMethod('cod'); }}
-                      className="accent-[#083028] w-4 h-4 disabled:cursor-not-allowed"
-                    />
-                    <Truck size={22} className="text-[#083028] shrink-0" />
-                    <div>
-                      <p className="text-sm font-semibold text-[#083028]">Cash on Delivery</p>
-                      <p className="text-xs text-[#083028]/55">
-                        {isCodAllowed
-                          ? 'Pay when your order arrives'
-                          : 'COD is disabled for this zone (Online payment only)'}
-                      </p>
+                    <div className="flex items-center gap-4">
+                      <input
+                        type="radio"
+                        name="payment"
+                        value="cod"
+                        disabled={!isCodAllowed}
+                        checked={paymentMethod === 'cod' && isCodAllowed}
+                        onChange={() => { if (isCodAllowed) setPaymentMethod('cod'); }}
+                        className="accent-[#083028] w-4 h-4 disabled:cursor-not-allowed"
+                      />
+                      <Truck size={22} className="text-[#083028] shrink-0" />
+                      <div>
+                        <p className="text-sm font-semibold text-[#083028]">
+                          Cash on Delivery (COD) {shipping > 0 ? '+ Advance Transport Charge' : ''}
+                        </p>
+                        <p className="text-xs text-[#083028]/55">
+                          {isCodAllowed
+                            ? 'Pay when your order arrives / डिलीवरी पर भुगतान'
+                            : 'COD is disabled for this zone (Online payment only)'}
+                        </p>
+                      </div>
+                      {paymentMethod === 'cod' && isCodAllowed && (
+                        <CheckCircle2 size={18} className="text-[#083028] ml-auto" />
+                      )}
                     </div>
-                    {paymentMethod === 'cod' && isCodAllowed && (
-                      <CheckCircle2 size={18} className="text-[#083028] ml-auto" />
+
+                    {paymentMethod === 'cod' && isCodAllowed && shipping > 0 && (
+                      <div className="mt-3 pt-3 border-t border-[#083028]/10 space-y-2 text-xs">
+                        <div className="flex items-center justify-between font-bold text-[#083028]">
+                          <span>Payment Split (बिल का विभाजन)</span>
+                          <span className="text-[10px] text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full font-bold">
+                            B2B COD Policy
+                          </span>
+                        </div>
+                        <div className="bg-white/90 rounded-xl p-3 border border-[#083028]/10 space-y-1.5 text-gray-700">
+                          <div className="flex justify-between">
+                            <span>Items Total (सामान का मूल्य):</span>
+                            <span className="font-semibold text-gray-900">₹{subtotal.toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Transport Charge (ट्रांसपोर्ट चार्ज):</span>
+                            <span className="font-semibold text-gray-900">
+                              ₹{shipping.toLocaleString('en-IN')}
+                              {checkoutZoneResult.baseDeliveryFee > 0 && checkoutZoneResult.extraTransportCharge > 0
+                                ? ` (₹${checkoutZoneResult.baseDeliveryFee} standard + ₹${checkoutZoneResult.extraTransportCharge} transport)`
+                                : ''}
+                            </span>
+                          </div>
+                          <div className="flex justify-between pt-1 border-t border-gray-100 font-bold text-[#083028]">
+                            <span>Balance to Pay on Delivery (बाकी रकम COD):</span>
+                            <span className="text-emerald-800 font-black">₹{Math.max(0, total - shipping).toLocaleString('en-IN')}</span>
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-red-900 text-[11px] leading-tight flex items-start gap-2">
+                          <span className="text-red-600 font-bold text-sm shrink-0">⚠️</span>
+                          <div>
+                            <span className="font-bold block">Advance transport charge is strictly non-refundable.</span>
+                            <span className="text-[10px] text-red-700 mt-0.5 block">
+                              (एडवांस ट्रांसपोर्ट चार्ज नॉन-रिफंडेबल है - ऑर्डर कैंसिल होने पर ट्रांसपोर्ट चार्ज रिफंड नहीं होगा)
+                            </span>
+                          </div>
+                        </div>
+                      </div>
                     )}
-                  </label>
+                  </div>
 
                   {/* Online Payment */}
                   <label
@@ -1168,6 +1243,39 @@ export default function CheckoutPage() {
                 </div>
               )}
 
+              {/* Dynamic Zone Return Badge (Payment / Order confirmation touchpoint) */}
+              {!checkoutZoneResult.isClosed && (
+                (checkoutZoneResult.zone.isReturnEnabled !== false && (checkoutZoneResult.zone.returnWindowDays ?? 0) > 0) ? (
+                  <div className="mb-4 rounded-2xl border-2 border-emerald-300 bg-emerald-50/95 p-3.5 shadow-sm flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 font-bold shadow-xs">
+                      <CheckCircle2 size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-black text-emerald-950 leading-snug">
+                        {checkoutZoneResult.zone.returnWindowDays}-Day Easy Return Applicable / इस ऑर्डर पर {checkoutZoneResult.zone.returnWindowDays} दिन की आसान वापसी उपलब्ध है
+                      </p>
+                      <p className="text-[11px] sm:text-xs text-emerald-800 font-medium mt-0.5">
+                        (ऑर्डर मिलने के बाद {checkoutZoneResult.zone.returnWindowDays} दिन के अंदर वापस कर सकते हैं)
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mb-4 rounded-2xl border-2 border-red-300 bg-red-50/95 p-3.5 shadow-sm flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-red-600 text-white flex items-center justify-center shrink-0 font-bold shadow-xs">
+                      <XCircle size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-black text-red-950 leading-snug">
+                        Return Not Available for this Zone / इस क्षेत्र में वापसी उपलब्ध नहीं है
+                      </p>
+                      <p className="text-[11px] sm:text-xs text-red-800 font-medium mt-0.5">
+                        (इस ज़ोन/पते के लिए कोई रिटर्न पॉलिसी नहीं है)
+                      </p>
+                    </div>
+                  </div>
+                )
+              )}
+
               {/* Place Order button */}
               {shippingSettingsError && (
                 <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
@@ -1208,7 +1316,12 @@ export default function CheckoutPage() {
               <div className="flex flex-wrap justify-center gap-4 text-xs text-[#083028]/50 pb-2">
                 <span className="flex items-center gap-1"><BadgeCheck size={13} className="text-green-500" /> Secure Checkout</span>
                 <span className="flex items-center gap-1"><Truck size={13} /> Fast Delivery</span>
-                <span className="flex items-center gap-1"><CheckCircle2 size={13} /> Easy Returns</span>
+                <span className="flex items-center gap-1">
+                  <CheckCircle2 size={13} />{' '}
+                  {checkoutZoneResult.zone.isReturnEnabled !== false && (checkoutZoneResult.zone.returnWindowDays ?? 0) > 0
+                    ? `${checkoutZoneResult.zone.returnWindowDays}-Day Return`
+                    : 'Non-Returnable'}
+                </span>
               </div>
             </div>
 

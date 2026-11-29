@@ -19,39 +19,34 @@ interface AdminOrderCancelModalProps {
   onSuccess: (orderId: string, details: { reason: string; stockRestored: boolean }) => void;
 }
 
-const REASONS: { value: AdminCancellationReason; labelEn: string; labelHi: string; restock: boolean; desc: string }[] = [
+const REASONS: { value: AdminCancellationReason; labelEn: string; restock: boolean; desc: string }[] = [
   {
     value: 'Customer Requested',
     labelEn: 'Customer Requested',
-    labelHi: 'ग्राहक ने कहा',
     restock: true,
     desc: 'Customer wants to cancel the order. Quantity will be returned to inventory.',
   },
   {
     value: 'Out of Stock',
     labelEn: 'Out of Stock',
-    labelHi: 'स्टॉक नहीं है',
     restock: false,
     desc: 'Item is unavailable. No stock will be added back to inventory.',
   },
   {
     value: 'Payment Not Received',
     labelEn: 'Payment Not Received',
-    labelHi: 'पैसा नहीं मिला',
     restock: true,
     desc: 'Payment was not verified. Quantity will be returned to inventory.',
   },
   {
     value: 'Delivery Not Possible',
     labelEn: 'Delivery Not Possible',
-    labelHi: 'डिलीवरी संभव नहीं',
     restock: true,
     desc: 'Location or delivery issue. Quantity will be returned to inventory.',
   },
   {
     value: 'Other',
     labelEn: 'Other',
-    labelHi: 'अन्य कोई कारण',
     restock: true,
     desc: 'General cancellation. Quantity will be returned to inventory.',
   },
@@ -133,7 +128,7 @@ export default function AdminOrderCancelModal({
             </div>
             <div>
               <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide">
-                Cancel Order / ऑर्डर कैंसिल करें
+                Cancel Order
               </h3>
               <p className="text-[11px] font-mono font-bold text-gray-500">{order.id}</p>
             </div>
@@ -152,16 +147,12 @@ export default function AdminOrderCancelModal({
         <div className="p-5 space-y-4">
           <p className="text-xs text-gray-600 leading-relaxed">
             Are you sure you want to cancel this order? It will update the order status, manage stock according to the reason, and notify the customer via SMS/WhatsApp.
-            <br />
-            <span className="text-gray-400 font-medium text-[11px]">
-              (क्या आप वाकई इस ऑर्डर को कैंसिल करना चाहते हैं? इससे स्टॉक नियम अनुसार अपडेट होगा और ग्राहक को सूचना मिल जाएगी।)
-            </span>
           </p>
 
           {/* Reason Select */}
           <div>
             <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1.5">
-              Select Reason / कारण चुनें <span className="text-red-500">*</span>
+              Select Reason <span className="text-red-500">*</span>
             </label>
             <select
               value={selectedReason}
@@ -171,7 +162,7 @@ export default function AdminOrderCancelModal({
             >
               {REASONS.map((r) => (
                 <option key={r.value} value={r.value}>
-                  • {r.labelEn} ({r.labelHi})
+                  • {r.labelEn}
                 </option>
               ))}
             </select>
@@ -189,12 +180,12 @@ export default function AdminOrderCancelModal({
               {willRestock ? (
                 <>
                   <CheckCircle size={15} className="text-emerald-600 shrink-0" />
-                  <span>Automatic Restock / स्टॉक वापस जुड़ेगा 📦</span>
+                  <span>Automatic Restock 📦</span>
                 </>
               ) : (
                 <>
                   <AlertTriangle size={15} className="text-amber-600 shrink-0" />
-                  <span>Do Not Restock / स्टॉक वापस नहीं जुड़ेगा ⚠️</span>
+                  <span>Do Not Restock ⚠️</span>
                 </>
               )}
             </div>
@@ -206,14 +197,14 @@ export default function AdminOrderCancelModal({
           {/* Note Input */}
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">
-              Add Note / अन्य टिप्पणी <span className="text-gray-400 font-normal">(Optional)</span>
+              Add Note <span className="text-gray-400 font-normal">(Optional)</span>
             </label>
             <textarea
               value={customNote}
               onChange={(e) => setCustomNote(e.target.value)}
               disabled={loading}
               rows={2}
-              placeholder="e.g. Customer cancelled on phone call / Address unserviceable"
+              placeholder="e.g. Customer requested cancellation / Address unserviceable"
               className="w-full rounded-xl border border-gray-200 bg-gray-50/60 p-2.5 text-xs text-gray-800 outline-none placeholder:text-gray-400 focus:border-red-400 focus:bg-white focus:ring-2 focus:ring-red-100 transition resize-none"
             />
           </div>
@@ -222,7 +213,7 @@ export default function AdminOrderCancelModal({
           <div className="flex items-center gap-2 rounded-xl bg-blue-50/70 border border-blue-200/80 p-2.5 text-[11px] text-blue-900">
             <MessageSquare size={16} className="text-blue-600 shrink-0" />
             <div>
-              <p className="font-bold">Customer Notification / ग्राहक को सूचना</p>
+              <p className="font-bold">Customer Notification</p>
               <p className="text-[10px] text-blue-700">
                 Auto-sends cancellation reason &amp; order ID to {order.shippingAddress?.phone || 'registered phone'}.
               </p>
@@ -244,7 +235,7 @@ export default function AdminOrderCancelModal({
             disabled={loading}
             className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-100 transition disabled:opacity-50"
           >
-            Keep Order (वापस जाएँ)
+            Keep Order
           </button>
           <button
             type="button"
@@ -258,7 +249,7 @@ export default function AdminOrderCancelModal({
                 <span>Processing...</span>
               </>
             ) : (
-              <span>Confirm Cancel (कैंसिल पक्का करें)</span>
+              <span>Confirm Cancel</span>
             )}
           </button>
         </div>

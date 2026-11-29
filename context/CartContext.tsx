@@ -6,6 +6,7 @@ import { useToast } from '@/context/ToastContext';
 import { useShippingSettings } from '@/context/ShippingSettingsContext';
 import { useZonePriceRules } from '@/context/ZonePriceRulesContext';
 import { calculateShippingCharge, ShippingSettings } from '@/lib/shipping';
+import { calculateZoneDelivery, DEFAULT_ZONE_SETTINGS } from '@/lib/zoneShipping';
 import { ZonePriceResult } from '@/lib/zonePriceMarkup';
 
 export interface CartItem {
@@ -82,6 +83,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     settings: shippingSettings,
     loading: shippingSettingsLoading,
     error: shippingSettingsError,
+    zoneSettings,
   } = useShippingSettings();
   const { getZonePrice } = useZonePriceRules();
 
@@ -279,6 +281,39 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     toast.info('Coupon has been removed', { title: 'Discount' });
   };
 
+  // Sync user's active pincode from localStorage for accurate zone delivery calculations
+  const [userPincode, setUserPincode] = useState('');
+  useEffect(() => {
+    const syncPin = () => {
+      try {
+        const pinInfo = localStorage.getItem('ar_user_pincode_info');
+        if (pinInfo) {
+          const parsed = JSON.parse(pinInfo);
+          if (parsed.pincode) {
+            setUserPincode(parsed.pincode);
+            return;
+          }
+        }
+        const addr = localStorage.getItem('ar_user_address');
+        if (addr) {
+          const parsed = JSON.parse(addr);
+          if (parsed.pincode) {
+            setUserPincode(parsed.pincode);
+            return;
+          }
+        }
+      } catch {}
+    };
+
+    syncPin();
+    window.addEventListener('storage', syncPin);
+    window.addEventListener('ar_location_changed', syncPin);
+    return () => {
+      window.removeEventListener('storage', syncPin);
+      window.removeEventListener('ar_location_changed', syncPin);
+    };
+  }, []);
+
   // Calculations using dynamic effective zone prices
   const totalCount = items.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = items.reduce((sum, item) => {
@@ -286,11 +321,30 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     return sum + unitPrice * item.quantity;
   }, 0);
 
-  // Coupon-based free shipping overrides the storewide shipping rule.
+  const standardSubtotal = items.reduce((sum, item) => {
+    return item.deliveryType !== 'low_margin'
+      ? sum + (item.effectivePrice ?? item.numericPrice) * item.quantity
+      : sum;
+  }, 0);
+
+  const lowMarginDeliveryTotal = items.reduce((sum, item) => {
+    return item.deliveryType === 'low_margin'
+      ? sum + (item.deliveryChargeAmount ?? 0) * item.quantity
+      : sum;
+  }, 0);
+
+  // Unified single-source-of-truth zone delivery calculation
   const hasFreeShippingCoupon = appliedCoupon?.discountType === 'free_shipping';
-  const shipping = shippingSettings
-    ? calculateShippingCharge(subtotal, shippingSettings, hasFreeShippingCoupon)
-    : 0;
+  const zoneDeliveryResult = useMemo(() => {
+    return calculateZoneDelivery(
+      subtotal,
+      userPincode,
+      zoneSettings && zoneSettings.length > 0 ? zoneSettings : DEFAULT_ZONE_SETTINGS,
+      hasFreeShippingCoupon
+    );
+  }, [subtotal, userPincode, zoneSettings, hasFreeShippingCoupon]);
+
+  const shipping = zoneDeliveryResult.deliveryFee + lowMarginDeliveryTotal;
 
   // Calculate discount amount
   let discountAmount = 0;

@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { Product } from '@/lib/adminData';
 import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
+import { fetchJson } from '@/lib/clientRequest';
 
 export default function NewArrivals() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -17,8 +18,7 @@ export default function NewArrivals() {
   const { isInWishlist, toggleWishlist } = useWishlist();
 
   useEffect(() => {
-    fetch('/api/products?is_new_arrival=true')
-      .then((res) => (res.ok ? res.json() : []))
+    fetchJson<Record<string, unknown>[]>('/api/products?is_new_arrival=true')
       .then((data) => {
         if (!Array.isArray(data)) return;
         const mapped: Product[] = data.map((d: Record<string, unknown>) => ({

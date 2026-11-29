@@ -1,10 +1,8 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { createClient } from '@supabase/supabase-js';
+import { getServiceSupabase } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
-export const fetchCache = 'force-no-store';
 
 const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0',
@@ -12,12 +10,12 @@ const NO_STORE_HEADERS = {
   'Vercel-CDN-Cache-Control': 'no-store',
 };
 
+const PUBLIC_CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+};
+
 function getAdminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
+  return getServiceSupabase();
 }
 
 type CategoryAssignment = {
@@ -102,7 +100,12 @@ export async function GET(request: Request) {
   const search       = searchParams.get('search');
 
   const supabase = getAdminClient();
-  let query = supabase.from('products').select('*').order('sort_order');
+  const isCardView = (isNewArrival === 'true' || isBestSeller === 'true') && !searchParams.get('full');
+  const selectColumns = isCardView
+    ? 'id, name, price, numeric_price, category, category_id, subcategory_id, image, active, is_new_arrival, is_best_seller, sort_order, delivery_type, delivery_charge_amount'
+    : '*';
+
+  let query = supabase.from('products').select(selectColumns).order('sort_order');
 
   if (isNewArrival === 'true') query = query.eq('is_new_arrival', true);
   if (isBestSeller === 'true') query = query.eq('is_best_seller', true);
@@ -123,7 +126,7 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json(data || [], {
-    headers: NO_STORE_HEADERS,
+    headers: isCardView ? PUBLIC_CACHE_HEADERS : NO_STORE_HEADERS,
   });
 }
 

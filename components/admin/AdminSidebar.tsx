@@ -151,7 +151,7 @@ export default function AdminSidebar() {
       </div>
 
       {/* Desktop Sidebar */}
-      <div className="hidden lg:flex w-60 bg-[#083028] flex-col flex-shrink-0 h-screen sticky top-0">
+      <div className="hidden lg:flex w-60 bg-[#083028] flex-col flex-shrink-0 h-screen sticky top-0 z-40">
         <SidebarContent />
       </div>
     </>

@@ -9,6 +9,7 @@ import BottomWidgetsNav from "@/components/BottomWidgetsNav";
 import { ShippingSettingsProvider } from "@/context/ShippingSettingsContext";
 import { ZonePriceRulesProvider } from "@/context/ZonePriceRulesContext";
 import MotionEnhancer from "@/components/MotionEnhancer";
+import VisitorTracker from "@/components/analytics/VisitorTracker";
 
 const inter = Inter({ subsets: ["latin"], variable: '--font-inter' });
 
@@ -36,6 +37,7 @@ export default function RootLayout({
                 <CartProvider>
                   <WishlistProvider>
                     {children}
+                    <VisitorTracker />
                     <BottomWidgetsNav />
                     <MotionEnhancer />
                   </WishlistProvider>

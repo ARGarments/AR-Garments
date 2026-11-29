@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { createClient } from '@supabase/supabase-js';
+import { getServiceSupabase } from '@/lib/supabase';
 import { mapDbRowToRule } from '@/lib/zonePriceMarkup';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
-export const fetchCache = 'force-no-store';
 
 const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0',
@@ -13,12 +11,12 @@ const NO_STORE_HEADERS = {
   'Vercel-CDN-Cache-Control': 'no-store',
 };
 
+const CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+};
+
 function getAdminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
+  return getServiceSupabase();
 }
 
 // ─── GET /api/zone-price-rules ─────────────────────────────────────────────────
@@ -48,7 +46,7 @@ export async function GET(req: NextRequest) {
     }
 
     const rules = (data || []).map(mapDbRowToRule);
-    return NextResponse.json(rules, { status: 200, headers: NO_STORE_HEADERS });
+    return NextResponse.json(rules, { status: 200, headers: CACHE_HEADERS });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Internal error';
     return NextResponse.json({ error: msg }, { status: 500, headers: NO_STORE_HEADERS });

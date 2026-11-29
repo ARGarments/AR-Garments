@@ -91,6 +91,9 @@ function mapDbOrder(row: Record<string, unknown>): Order {
       row.cancelled_by === 'customer' || row.cancelled_by === 'admin'
         ? row.cancelled_by
         : undefined,
+    returnStatus: (row.return_status as Order['returnStatus']) || 'none',
+    returnReason: optionalString(row.return_reason),
+    returnRequestedAt: optionalString(row.return_requested_at),
     refundStatus:
       row.refund_status === 'pending' ||
       row.refund_status === 'processed' ||
@@ -513,15 +516,20 @@ export async function POST(request: NextRequest) {
             if (variantUuid) {
               const { data: vData } = await supabase
                 .from('product_variants')
-                .select('id, product_id, available_sets, total_stock_pieces, available_pieces')
+                .select('id, product_id, available_sets, total_stock_pieces, available_pieces, variant_type, pieces_per_set')
                 .eq('id', variantUuid)
                 .maybeSingle();
 
               if (vData) {
                 baseProductId = vData.product_id || baseProductId;
-                const newSets = Math.max(0, (Number(vData.available_sets) || 0) - itemQty);
-                const newPieces = Math.max(0, (Number(vData.total_stock_pieces) || 0) - itemQty);
-                const newAvailPieces = Math.max(0, (Number(vData.available_pieces) || 0) - itemQty);
+                const isSet = vData.variant_type === 'set_size';
+                const pps = Math.max(1, Number(vData.pieces_per_set) || 1);
+                const piecesToDeduct = isSet ? itemQty * pps : itemQty;
+                const setsToDeduct = isSet ? itemQty : Math.ceil(itemQty / pps);
+
+                const newSets = Math.max(0, (Number(vData.available_sets) || 0) - setsToDeduct);
+                const newPieces = Math.max(0, (Number(vData.total_stock_pieces) || 0) - piecesToDeduct);
+                const newAvailPieces = Math.max(0, (Number(vData.available_pieces) || 0) - piecesToDeduct);
 
                 await supabase
                   .from('product_variants')

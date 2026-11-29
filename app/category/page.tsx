@@ -100,7 +100,8 @@ function CategoryContent() {
             categoryId: (product.category_id as string) || undefined,
             subcategoryId: (product.subcategory_id as string) || undefined,
             image: product.image as string,
-            deliveryType: (product.delivery_type as 'standard' | 'low_margin') || 'standard',
+            deliveryType: (product.delivery_type === 'low_margin' || product.deliveryType === 'low_margin') ? 'low_margin' : 'standard',
+            delivery_type: (product.delivery_type === 'low_margin' || product.deliveryType === 'low_margin') ? 'low_margin' : 'standard',
             deliveryChargeAmount: Number(product.delivery_charge_amount || 0),
           }));
 

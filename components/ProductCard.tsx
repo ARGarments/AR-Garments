@@ -25,6 +25,7 @@ export interface Product {
   description?: string;
   badge?: string;
   deliveryType?: 'standard' | 'low_margin';
+  delivery_type?: 'standard' | 'low_margin';
   deliveryChargeAmount?: number;
 }
 
@@ -90,10 +91,10 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
     activeZoneSettings
   );
 
-  // Delivery type override logic
-  const isLowMargin = product.deliveryType === 'low_margin';
-  // Conditional UI: Green tag only renders if Zone is active and product qualifies for admin's free delivery threshold
-  const qualifiesForFreeDelivery = !isLowMargin && zoneResult.zone.isActive && zoneResult.isFreeDelivery;
+  // Delivery type override logic:
+  // 'standard' (default) -> Free Delivery green tag
+  // 'low_margin' -> + Delivery orange tag
+  const isLowMargin = (product.deliveryType || product.delivery_type) === 'low_margin';
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -218,8 +219,8 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
                     )}
                   </span>
                 )}
-                {/* Delivery badge: green when free delivery qualifies, orange (+ Delivery) when below threshold or low margin */}
-                {qualifiesForFreeDelivery ? (
+                {/* Delivery badge: green when standard (free delivery), orange (+ Delivery) when low margin */}
+                {!isLowMargin ? (
                   <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/60">
                     <Truck size={10} className="shrink-0" />
                     <span>Free Delivery</span>

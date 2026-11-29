@@ -836,12 +836,12 @@ function AccountContent() {
                   <div className="pb-4 border-b border-gray-100">
                     <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2.5">
                       <RotateCcw size={22} className="text-[#083028]" />
-                      <span>7-Day Return &amp; Exchange Policy</span>
+                      <span>Zone Return &amp; Exchange Policy</span>
                     </h2>
                   </div>
                   <p className="font-bold text-gray-900 text-sm">Hassle-Free Returns at AR Garment</p>
                   <p>
-                    We stand behind the quality of every garment we supply. If you are not satisfied with your purchase, you can initiate a return or exchange within 7 days of delivery.
+                    We stand behind the quality of every garment we supply. If you are not satisfied with your purchase, you can initiate a return or exchange within the active return window of your delivery zone from the date of delivery.
                   </p>
                   <h4 className="font-bold text-gray-800 text-xs uppercase tracking-wider">1. Eligibility</h4>
                   <p>
@@ -1069,10 +1069,10 @@ function AccountContent() {
         <div className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
           <div className="bg-white rounded-3xl max-w-md w-full max-h-[80vh] flex flex-col shadow-2xl p-5 text-xs text-gray-600 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b">
-              <h2 className="text-base font-bold text-gray-900">7-Day Return Policy</h2>
+              <h2 className="text-base font-bold text-gray-900">Return Policy</h2>
               <button onClick={() => setActiveModal(null)}><X size={16} /></button>
             </div>
-            <p>Enjoy hassle-free returns within 7 days of delivery with complimentary doorstep pickup.</p>
+            <p>Enjoy hassle-free returns within your zone&apos;s applicable return window of delivery with doorstep pickup.</p>
           </div>
         </div>
       )}

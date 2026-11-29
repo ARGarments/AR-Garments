@@ -17,6 +17,8 @@ import {
   Printer,
   FileText,
   XCircle,
+  Ban,
+  RotateCcw,
 } from 'lucide-react';
 import ShippingLabelModal from '@/components/admin/ShippingLabelModal';
 import OrderInvoiceModal from '@/components/invoice/OrderInvoiceModal';
@@ -277,6 +279,18 @@ function AdminOrderCard({
           <p className="mt-0.5 text-xs text-gray-500">
             {formatDateTime(order.createdAt)} • {address.city || 'No City'}{address.pincode ? ` (${address.pincode})` : ''}
           </p>
+          {order.status === 'Cancelled' && (
+            <div className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-red-700 bg-red-50 border border-red-200 px-2.5 py-1 rounded-xl max-w-xl">
+              <Ban size={13} className="shrink-0 text-red-600" />
+              <span className="truncate">Cancelled: {order.cancellationReason || 'No reason specified'}</span>
+            </div>
+          )}
+          {order.returnStatus === 'requested' && (
+            <div className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-300 px-2.5 py-1 rounded-xl max-w-xl">
+              <RotateCcw size={13} className="shrink-0 text-amber-600" />
+              <span className="truncate">Return Requested: {order.returnReason || 'Customer requested return'}</span>
+            </div>
+          )}
         </div>
 
         <div className="flex shrink-0 flex-col items-end gap-2">
@@ -320,7 +334,7 @@ function AdminOrderCard({
                 className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-[#083028] border border-emerald-300 rounded-xl text-xs font-black shadow-xs transition hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
                 <FileText size={14} className="text-emerald-700" />
-                <span>Download Tax Invoice (बिल)</span>
+                <span>Download Tax Invoice</span>
               </button>
               <button
                 type="button"
@@ -337,11 +351,92 @@ function AdminOrderCard({
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-black shadow-md transition hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
                 >
                   <XCircle size={15} />
-                  <span>Cancel Order (ऑर्डर कैंसिल करें)</span>
+                  <span>Cancel Order</span>
                 </button>
               )}
             </div>
           </div>
+
+          {/* Cancellation Info Banner */}
+          {order.status === 'Cancelled' && (
+            <div className="rounded-2xl border-2 border-red-300 bg-red-50/80 p-4 shadow-sm">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0 font-bold shadow-sm">
+                  <Ban size={18} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-black text-red-950 uppercase tracking-wide">
+                      Order Cancelled
+                    </h4>
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200">
+                      Cancelled by {order.cancelledBy || 'Customer'}
+                    </span>
+                  </div>
+                  <div className="mt-2 rounded-xl bg-white/90 border border-red-200 p-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-red-800">
+                      Reason for Cancellation:
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-gray-900 whitespace-pre-wrap">
+                      {order.cancellationReason || 'No specific cancellation reason provided by customer.'}
+                    </p>
+                  </div>
+                  {order.paymentMethod === 'online' && order.paymentStatus === 'paid' && (
+                    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                      <span className="font-bold text-gray-700">Online Refund Status:</span>
+                      <span className="font-black text-amber-700 uppercase bg-amber-100 px-2 py-0.5 rounded border border-amber-200">
+                        {(order.refundStatus || 'pending').replace('_', ' ')}
+                      </span>
+                      {order.refundId && (
+                        <span className="text-gray-500 font-mono text-[11px]">Refund ID: {order.refundId}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Customer Return Request Banner */}
+          {(order.returnStatus === 'requested' || order.returnReason) && (
+            <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/90 p-4 shadow-sm">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 font-bold shadow-sm">
+                  <RotateCcw size={18} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-black text-amber-950 uppercase tracking-wide flex items-center gap-1.5">
+                      <span>Customer Return Request</span>
+                    </h4>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-black uppercase px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 border border-amber-300">
+                        Status: {order.returnStatus || 'requested'}
+                      </span>
+                      {order.returnRequestedAt && (
+                        <span className="text-[11px] text-amber-800 font-medium">
+                          {formatDateTime(order.returnRequestedAt)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-2 rounded-xl bg-white/95 border border-amber-300 p-3 shadow-xs">
+                    <p className="text-[11px] font-black uppercase tracking-wider text-amber-900">
+                      Why Customer is Returning:
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-gray-900 whitespace-pre-wrap">
+                      {order.returnReason || 'No return message provided.'}
+                    </p>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <p className="text-xs text-amber-900 font-medium">
+                      Review customer reason and proceed with pickup or return processing.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <DetailCard icon={<Mail size={16} />} title="Customer">

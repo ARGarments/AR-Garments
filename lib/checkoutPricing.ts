@@ -255,10 +255,15 @@ async function getZoneShippingSettings(): Promise<ZoneShippingSetting[]> {
         isActive: Boolean(row.is_active),
         isFreeDeliveryEnabled: row.is_free_delivery_enabled !== undefined ? Boolean(row.is_free_delivery_enabled) : true,
         freeDeliveryThreshold: Number(row.free_delivery_threshold) || 0,
+        isDeliveryFeeEnabled: row.is_delivery_fee_enabled !== undefined ? Boolean(row.is_delivery_fee_enabled) : true,
         standardDeliveryFee: Number(row.standard_delivery_fee) || 0,
         allowCod: row.allow_cod !== undefined ? Boolean(row.allow_cod) : true,
         isOnlineDiscountEnabled: row.is_online_discount_enabled !== undefined ? Boolean(row.is_online_discount_enabled) : true,
         onlinePaymentDiscount: Number(row.online_payment_discount) || 0,
+        isReturnEnabled: row.is_return_enabled !== undefined ? Boolean(row.is_return_enabled) : true,
+        returnWindowDays: Number(row.return_window_days) || 0,
+        isExtraChargeEnabled: row.is_extra_charge_enabled !== undefined ? Boolean(row.is_extra_charge_enabled) : false,
+        extraChargeAmount: Number(row.extra_charge_amount) || 0,
         customPincodes: Array.isArray(row.custom_pincodes) ? (row.custom_pincodes as string[]) : [],
         sortOrder: Number(row.sort_order) || 0,
         updatedAt: row.updated_at ? String(row.updated_at) : null,
@@ -277,11 +282,16 @@ async function getZoneShippingSettings(): Promise<ZoneShippingSetting[]> {
               if (m) {
                 if (item.isActive !== undefined) m.isActive = Boolean(item.isActive);
                 if (item.isFreeDeliveryEnabled !== undefined) m.isFreeDeliveryEnabled = Boolean(item.isFreeDeliveryEnabled);
+                if (item.isDeliveryFeeEnabled !== undefined) m.isDeliveryFeeEnabled = Boolean(item.isDeliveryFeeEnabled);
                 if (item.allowCod !== undefined) m.allowCod = Boolean(item.allowCod);
                 if (item.isOnlineDiscountEnabled !== undefined) m.isOnlineDiscountEnabled = Boolean(item.isOnlineDiscountEnabled);
                 if (item.onlinePaymentDiscount !== undefined && !m.onlinePaymentDiscount) {
                   m.onlinePaymentDiscount = Number(item.onlinePaymentDiscount) || 0;
                 }
+                if (item.isReturnEnabled !== undefined) m.isReturnEnabled = Boolean(item.isReturnEnabled);
+                if (item.returnWindowDays !== undefined) m.returnWindowDays = Number(item.returnWindowDays) || 0;
+                if (item.isExtraChargeEnabled !== undefined) m.isExtraChargeEnabled = Boolean(item.isExtraChargeEnabled);
+                if (item.extraChargeAmount !== undefined) m.extraChargeAmount = Number(item.extraChargeAmount) || 0;
               }
             }
           }
@@ -470,7 +480,7 @@ export async function calculateCheckoutPricing(
   if (rawPincode && rawPincode.replace(/\D/g, '').length >= 3) {
     const zoneSettings = await getZoneShippingSettings();
     const zoneDelivery = calculateZoneDelivery(
-      standardSubtotal,
+      subtotal,
       rawPincode,
       zoneSettings,
       couponResult.freeShipping

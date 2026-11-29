@@ -62,13 +62,45 @@ export default function CartPage() {
   const [couponError, setCouponError] = useState<string | null>(null);
 
   const { zoneSettings } = useShippingSettings();
-  let cartUserPin = '';
-  if (typeof window !== 'undefined') {
-    try {
-      const pinInfo = localStorage.getItem('ar_user_pincode_info');
-      if (pinInfo) cartUserPin = JSON.parse(pinInfo).pincode || '';
-    } catch {}
-  }
+  const [activeCartPincode, setActiveCartPincode] = useState('');
+
+  useEffect(() => {
+    const syncPin = (e?: Event) => {
+      try {
+        if (e && 'detail' in e) {
+          const detail = (e as CustomEvent<{ pincode?: string }>).detail;
+          if (detail?.pincode) {
+            setActiveCartPincode(detail.pincode);
+            return;
+          }
+        }
+        const pinInfo = localStorage.getItem('ar_user_pincode_info');
+        if (pinInfo) {
+          const parsed = JSON.parse(pinInfo);
+          if (parsed.pincode) {
+            setActiveCartPincode(parsed.pincode);
+            return;
+          }
+        }
+        const addr = localStorage.getItem('ar_user_address');
+        if (addr) {
+          const parsed = JSON.parse(addr);
+          if (parsed.pincode) {
+            setActiveCartPincode(parsed.pincode);
+            return;
+          }
+        }
+      } catch {}
+    };
+
+    syncPin();
+    window.addEventListener('storage', syncPin);
+    window.addEventListener('ar_location_changed', syncPin);
+    return () => {
+      window.removeEventListener('storage', syncPin);
+      window.removeEventListener('ar_location_changed', syncPin);
+    };
+  }, []);
 
   // Low-margin items get a fixed delivery charge; only standard items count towards free delivery threshold
   const lowMarginDeliveryTotal = items.reduce((sum, item) => {
@@ -87,8 +119,8 @@ export default function CartPage() {
   const hasLowMarginItems = items.some((item) => item.deliveryType === 'low_margin');
 
   const cartActiveZone = calculateZoneDelivery(
-    standardSubtotal, // use only standard items for threshold check
-    cartUserPin,
+    subtotal, // dynamic cart subtotal for threshold check
+    activeCartPincode,
     zoneSettings && zoneSettings.length > 0 ? zoneSettings : DEFAULT_ZONE_SETTINGS
   );
   const [couponLoading, setCouponLoading] = useState(false);
@@ -607,25 +639,48 @@ export default function CartPage() {
                     </div>
                   )}
 
-                  <div className="flex justify-between text-gray-600">
-                    <span className="flex items-center gap-1.5">
-                      <Truck size={14} />
-                      Delivery charge
-                    </span>
-                    <span>
-                      {shippingSettingsLoading ? (
-                        <span className="text-xs font-semibold text-gray-400">Loading...</span>
-                      ) : !shippingSettings ? (
-                        <span className="text-xs font-semibold text-red-600">Unavailable</span>
-                      ) : shipping === 0 ? (
-                        <span className="text-emerald-700 font-bold uppercase text-[11px] bg-emerald-50 px-2 py-0.5 rounded">
-                          FREE
-                        </span>
-                      ) : (
-                        `₹${shipping}`
-                      )}
-                    </span>
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-gray-600">
+                      <span className="flex items-center gap-1.5">
+                        <Truck size={14} />
+                        {cartActiveZone.baseDeliveryFee === 0 && cartActiveZone.extraTransportCharge > 0
+                          ? 'Transport charge'
+                          : cartActiveZone.baseDeliveryFee > 0 && cartActiveZone.extraTransportCharge > 0
+                          ? 'Delivery & Transport charge'
+                          : 'Delivery charge'}
+                      </span>
+                      <span>
+                        {shippingSettingsLoading ? (
+                          <span className="text-xs font-semibold text-gray-400">Loading...</span>
+                        ) : !shippingSettings ? (
+                          <span className="text-xs font-semibold text-red-600">Unavailable</span>
+                        ) : shipping === 0 ? (
+                          <span className="text-emerald-700 font-bold uppercase text-[11px] bg-emerald-50 px-2 py-0.5 rounded">
+                            FREE
+                          </span>
+                        ) : (
+                          `₹${shipping}`
+                        )}
+                      </span>
+                    </div>
+                    {shipping > 0 && cartActiveZone.baseDeliveryFee > 0 && cartActiveZone.extraTransportCharge > 0 && (
+                      <p className="text-[10px] text-gray-500 pl-5">
+                        Includes Delivery ₹{cartActiveZone.baseDeliveryFee} + Transport ₹{cartActiveZone.extraTransportCharge}
+                      </p>
+                    )}
                   </div>
+
+                  {shipping > 0 && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-[10.5px] text-amber-900 flex items-start gap-2">
+                      <span className="text-amber-600 font-bold text-xs mt-0.5">⚠️</span>
+                      <div className="leading-snug">
+                        <p className="font-bold">Advance transport charge is strictly non-refundable.</p>
+                        <p className="text-[9.5px] text-amber-800 mt-0.5">
+                          (एडवांस ट्रांसपोर्ट चार्ज नॉन-रिफंडेबल है - ऑर्डर कैंसिल होने पर भाड़ा रिफंड नहीं होगा)
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Low-margin delivery charges row */}
                   {lowMarginDeliveryTotal > 0 && (
@@ -784,14 +839,20 @@ export default function CartPage() {
                   <div className="flex flex-col items-center">
                     <Truck size={14} className="text-[#083028] mb-0.5" />
                     <span>
-                      {cartActiveZone.zone.isActive && cartActiveZone.zone.isFreeDeliveryEnabled !== false
+                      {cartActiveZone.baseDeliveryFee === 0 && cartActiveZone.extraTransportCharge > 0
+                        ? `Transport ₹${cartActiveZone.deliveryFee.toLocaleString('en-IN')}`
+                        : cartActiveZone.zone.isActive && cartActiveZone.zone.isFreeDeliveryEnabled !== false && cartActiveZone.baseDeliveryFee > 0
                         ? `Free over ₹${cartActiveZone.zone.freeDeliveryThreshold.toLocaleString('en-IN')}`
-                        : `Shipping ₹${cartActiveZone.zone.standardDeliveryFee.toLocaleString('en-IN')}`}
+                        : `Shipping ₹${cartActiveZone.deliveryFee.toLocaleString('en-IN')}`}
                     </span>
                   </div>
                   <div className="flex flex-col items-center">
                     <RotateCcw size={14} className="text-[#083028] mb-0.5" />
-                    <span>7 Days Return</span>
+                    <span>
+                      {cartActiveZone.zone.isReturnEnabled !== false && (cartActiveZone.zone.returnWindowDays ?? 0) > 0
+                        ? `${cartActiveZone.zone.returnWindowDays} Day${cartActiveZone.zone.returnWindowDays === 1 ? '' : 's'} Return`
+                        : 'No Returns'}
+                    </span>
                   </div>
                   <div className="flex flex-col items-center">
                     <ShieldCheck size={14} className="text-[#083028] mb-0.5" />

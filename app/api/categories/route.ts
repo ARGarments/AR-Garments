@@ -12,6 +12,10 @@ const NO_STORE_HEADERS = {
   'Vercel-CDN-Cache-Control': 'no-store',
 };
 
+const PUBLIC_CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+};
+
 const CATEGORY_COLUMNS = 'id, name, slug, description, image, sort_order, active, parent_id, created_at';
 const LEGACY_CATEGORY_COLUMNS = 'id, name, slug, description, image, sort_order, active, created_at';
 
@@ -197,7 +201,7 @@ export async function GET(request: NextRequest) {
 
   const categories = ((data || []) as unknown as CategoryRow[]).map(mapDbCategory);
   return NextResponse.json(tree ? createTree(categories) : categories, {
-    headers: NO_STORE_HEADERS,
+    headers: activeOnly ? PUBLIC_CACHE_HEADERS : NO_STORE_HEADERS,
   });
 }
 
@@ -229,6 +233,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(mapDbCategory(legacyData), { status: 201, headers: NO_STORE_HEADERS });
     }
     if (error || !data) return databaseError(error, 'create');
+
+    // Batch insert subcategories if provided when creating a parent category
+    if (Array.isArray(body.subcategories) && body.subcategories.length > 0 && !payload.parent_id) {
+      const parentId = String(data.id);
+      const subcategoryInserts = body.subcategories
+        .filter((sc: any) => typeof sc === 'object' && sc && sc.name && String(sc.name).trim())
+        .map((sc: any, index: number) => {
+          const subName = String(sc.name).trim();
+          const subSlug = slugify(String(sc.slug || subName));
+          return {
+            id: `cat-${crypto.randomUUID()}`,
+            name: subName,
+            slug: subSlug,
+            description: typeof sc.description === 'string' ? sc.description.trim() : '',
+            image: typeof sc.image === 'string' ? sc.image.trim() : '',
+            sort_order: Number.isFinite(Number(sc.sortOrder)) ? Number(sc.sortOrder) : index + 1,
+            active: sc.active === undefined ? true : Boolean(sc.active),
+            parent_id: parentId,
+          };
+        });
+
+      if (subcategoryInserts.length > 0) {
+        await supabase.from('categories').insert(subcategoryInserts);
+      }
+    }
+
     revalidatePath('/category');
     return NextResponse.json(mapDbCategory(data), { status: 201, headers: NO_STORE_HEADERS });
   } catch (error) {
@@ -272,6 +302,60 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json(mapDbCategory(legacyData), { headers: NO_STORE_HEADERS });
     }
     if (error || !data) return databaseError(error, 'update');
+
+    // Batch update and insert subcategories if provided when editing a parent category
+    if (Array.isArray(body.subcategories) && !payload.parent_id) {
+      // 1. Update existing subcategories that have an id
+      for (const sc of body.subcategories) {
+        if (sc && sc.id && sc.name && String(sc.name).trim()) {
+          const subName = String(sc.name).trim();
+          const subSlug = slugify(String(sc.slug || subName));
+          await supabase
+            .from('categories')
+            .update({
+              name: subName,
+              slug: subSlug,
+              description: typeof sc.description === 'string' ? sc.description.trim() : '',
+              image: typeof sc.image === 'string' ? sc.image.trim() : '',
+              active: sc.active === undefined ? true : Boolean(sc.active),
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', sc.id)
+            .eq('parent_id', id);
+        }
+      }
+
+      // 2. Insert any new subcategories (no id)
+      const subcategoryInserts = body.subcategories
+        .filter((sc: any) => typeof sc === 'object' && sc && sc.name && String(sc.name).trim() && !sc.id)
+        .map((sc: any, index: number) => {
+          const subName = String(sc.name).trim();
+          const subSlug = slugify(String(sc.slug || subName));
+          return {
+            id: `cat-${crypto.randomUUID()}`,
+            name: subName,
+            slug: subSlug,
+            description: typeof sc.description === 'string' ? sc.description.trim() : '',
+            image: typeof sc.image === 'string' ? sc.image.trim() : '',
+            sort_order: Number.isFinite(Number(sc.sortOrder)) ? Number(sc.sortOrder) : index + 1,
+            active: sc.active === undefined ? true : Boolean(sc.active),
+            parent_id: id,
+          };
+        });
+
+      if (subcategoryInserts.length > 0) {
+        await supabase.from('categories').insert(subcategoryInserts);
+      }
+    }
+
+    // 3. Delete any subcategories explicitly removed by admin
+    if (Array.isArray(body.deletedSubcategoryIds) && body.deletedSubcategoryIds.length > 0) {
+      await supabase
+        .from('categories')
+        .delete()
+        .in('id', body.deletedSubcategoryIds)
+        .eq('parent_id', id);
+    }
 
     if (!data.parent_id) {
       const { error: productError } = await supabase

@@ -69,6 +69,9 @@ export interface Order {
   cancelledAt?: string;
   cancellationReason?: string;
   cancelledBy?: 'customer' | 'admin';
+  returnStatus?: 'none' | 'requested' | 'approved' | 'rejected' | 'completed';
+  returnReason?: string;
+  returnRequestedAt?: string;
   refundStatus?: RefundStatus;
   refundId?: string;
   refundedAt?: string;

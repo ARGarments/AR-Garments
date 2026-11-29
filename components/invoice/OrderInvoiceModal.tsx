@@ -89,7 +89,7 @@ export default function OrderInvoiceModal({
     <div className="order-invoice-portal-root fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/65 backdrop-blur-xs overflow-y-auto">
       {/* Top Modal Container */}
       <div className="relative w-full max-w-4xl max-h-[94vh] bg-white rounded-3xl shadow-2xl border border-gray-200 flex flex-col my-auto overflow-hidden">
-        
+
         {/* Modal Action Header (Excluded from Print) */}
         <div className="no-print flex items-center justify-between px-5 sm:px-6 py-3.5 bg-[#083028] text-white shrink-0 border-b border-emerald-900">
           <div className="flex items-center gap-2.5">
@@ -98,7 +98,7 @@ export default function OrderInvoiceModal({
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-black tracking-tight flex items-center gap-2">
-                Official Order Tax Invoice / बिल
+                Official Order Tax Invoice
                 <span className="text-[10px] font-bold text-emerald-300 bg-white/10 px-2 py-0.5 rounded-full">
                   Single-Page PDF Ready
                 </span>
@@ -131,7 +131,7 @@ export default function OrderInvoiceModal({
 
         {/* Scrollable View Area on Screen */}
         <div className="overflow-y-auto p-3 sm:p-6 bg-gray-100 flex justify-center">
-          
+
           {/* Printable Invoice Container (Strictly styled to fit 1 A4 Page) */}
           <div
             id="printable-invoice"
@@ -141,9 +141,16 @@ export default function OrderInvoiceModal({
             {/* ════════════════════ TOP HEADER: SELLER DETAILS ════════════════════ */}
             <div className="flex flex-col sm:flex-row sm:items-start justify-between pb-3.5 border-b-2 border-[#083028] gap-3">
               <div className="flex items-start gap-3">
-                {/* Official Brand Monogram Insignia */}
-                <div className="w-12 h-12 rounded-xl bg-[#083028] text-[#C9972B] flex items-center justify-center font-serif text-2xl font-black shadow-xs shrink-0 border border-[#C9972B]/40">
-                  AR
+                {/* Official Brand Logo from Public (Transparent Background) */}
+                <div className="relative h-12 w-28 shrink-0 flex items-center justify-start">
+                  <Image
+                    src="/home-images/logo.png"
+                    alt="A R Garment"
+                    width={130}
+                    height={48}
+                    className="h-11 w-auto object-contain"
+                    priority
+                  />
                 </div>
                 <div>
                   <h1 className="text-xl font-black tracking-tight text-[#083028] uppercase leading-none">
@@ -170,7 +177,7 @@ export default function OrderInvoiceModal({
               {/* Title & Invoice Badge */}
               <div className="text-right sm:self-start">
                 <div className="inline-block bg-[#083028] text-white px-3 py-1 rounded-lg text-xs font-black uppercase tracking-wider text-center">
-                  TAX INVOICE / बिल
+                  TAX INVOICE
                   <span className="block text-[8px] text-emerald-200 font-normal">Original for Recipient</span>
                 </div>
                 <div className="mt-2 space-y-0.5 text-[10px]">
@@ -219,13 +226,12 @@ export default function OrderInvoiceModal({
                 </div>
                 <div className="flex justify-between items-center text-[10px]">
                   <span className="text-gray-500">Payment Status:</span>
-                  <span className={`font-black uppercase px-2 py-0.5 rounded text-[9px] ${
-                    order.paymentStatus === 'paid'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : order.status === 'Cancelled'
+                  <span className={`font-black uppercase px-2 py-0.5 rounded text-[9px] ${order.paymentStatus === 'paid'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : order.status === 'Cancelled'
                       ? 'bg-red-100 text-red-800'
                       : 'bg-amber-100 text-amber-800'
-                  }`}>
+                    }`}>
                     {order.paymentStatus === 'paid' ? 'PAID' : (order.status === 'Cancelled' ? 'CANCELLED' : 'PENDING (COD)')}
                   </span>
                 </div>

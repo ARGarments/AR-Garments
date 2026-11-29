@@ -10,6 +10,7 @@ import {
   findMatchingRule,
   computeZonePrice,
 } from '@/lib/zonePriceMarkup';
+import { fetchJson } from '@/lib/clientRequest';
 
 interface ZonePriceRulesContextType {
   rules: ZonePriceRule[];
@@ -36,12 +37,7 @@ export function ZonePriceRulesProvider({ children }: { children: React.ReactNode
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch('/api/zone-price-rules', {
-        cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache, no-store' },
-      });
-      if (!res.ok) throw new Error('Failed to load zone price rules');
-      const data = await res.json();
+      const data = await fetchJson<ZonePriceRule[]>('/api/zone-price-rules', { ttlMs: 30000 });
       setRules(Array.isArray(data) ? data : []);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error loading zone price rules';

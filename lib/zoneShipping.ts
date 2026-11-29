@@ -7,6 +7,8 @@ export interface ZoneShippingSetting {
   isActive: boolean;
   isFreeDeliveryEnabled?: boolean;
   freeDeliveryThreshold: number;
+  /** Whether Standard Delivery Fee is enabled. If false, delivery fee is free (0) for below-threshold orders */
+  isDeliveryFeeEnabled?: boolean;
   standardDeliveryFee: number;
   allowCod?: boolean;
   customPincodes?: string[];
@@ -15,6 +17,12 @@ export interface ZoneShippingSetting {
   /** Online payment discount % for this zone (0 = no discount). Admin-configurable. */
   isOnlineDiscountEnabled?: boolean;
   onlinePaymentDiscount?: number;
+  /** Return window configuration for this zone */
+  isReturnEnabled?: boolean;
+  returnWindowDays?: number;
+  /** Extra Transport / Buffer Charge for weight variance, handling, or transport margin */
+  isExtraChargeEnabled?: boolean;
+  extraChargeAmount?: number;
 }
 
 export const DEFAULT_NAGAR_NIGAM_PINCODES: string[] = [
@@ -39,10 +47,15 @@ export const DEFAULT_ZONE_SETTINGS: ZoneShippingSetting[] = [
     isActive: true,
     isFreeDeliveryEnabled: true,
     freeDeliveryThreshold: 600,
+    isDeliveryFeeEnabled: true,
     standardDeliveryFee: 50,
     allowCod: true,
     isOnlineDiscountEnabled: true,
     onlinePaymentDiscount: 2,
+    isReturnEnabled: true,
+    returnWindowDays: 0,
+    isExtraChargeEnabled: false,
+    extraChargeAmount: 0,
     customPincodes: DEFAULT_NAGAR_NIGAM_PINCODES,
     sortOrder: 1,
   },
@@ -53,10 +66,15 @@ export const DEFAULT_ZONE_SETTINGS: ZoneShippingSetting[] = [
     isActive: true,
     isFreeDeliveryEnabled: true,
     freeDeliveryThreshold: 2000,
+    isDeliveryFeeEnabled: true,
     standardDeliveryFee: 100,
     allowCod: true,
     isOnlineDiscountEnabled: true,
     onlinePaymentDiscount: 3,
+    isReturnEnabled: true,
+    returnWindowDays: 0,
+    isExtraChargeEnabled: false,
+    extraChargeAmount: 0,
     customPincodes: DEFAULT_DEHAT_PINCODES,
     sortOrder: 2,
   },
@@ -66,11 +84,16 @@ export const DEFAULT_ZONE_SETTINGS: ZoneShippingSetting[] = [
     zoneNameHi: 'पैन इंडिया',
     isActive: true,
     isFreeDeliveryEnabled: true,
-    freeDeliveryThreshold: 1600,
-    standardDeliveryFee: 170,
-    allowCod: false,
-    isOnlineDiscountEnabled: true,
-    onlinePaymentDiscount: 5,
+    freeDeliveryThreshold: 3000,
+    isDeliveryFeeEnabled: true,
+    standardDeliveryFee: 500,
+    allowCod: true,
+    isOnlineDiscountEnabled: false,
+    onlinePaymentDiscount: 10,
+    isReturnEnabled: true,
+    returnWindowDays: 0,
+    isExtraChargeEnabled: false,
+    extraChargeAmount: 0,
     customPincodes: [],
     sortOrder: 3,
   },
@@ -83,6 +106,8 @@ export interface DetectedZoneResult {
   zoneLabelHi: string;
   isFreeDelivery: boolean;
   deliveryFee: number;
+  baseDeliveryFee: number;
+  extraTransportCharge: number;
   amountNeededForFreeDelivery: number;
   isClosed?: boolean;
   closedMessage?: string;
@@ -96,9 +121,21 @@ export function resolveZoneByPincode(
   settings: ZoneShippingSetting[] = DEFAULT_ZONE_SETTINGS
 ): ZoneShippingSetting {
   const cleaned = pincode.trim().replace(/\D/g, '');
-  const zoneNagarNigam = settings.find((z) => z.id === 'zone_nagar_nigam') || DEFAULT_ZONE_SETTINGS[0];
-  const zoneDehat = settings.find((z) => z.id === 'zone_dehat') || DEFAULT_ZONE_SETTINGS[1];
-  const zonePanIndia = settings.find((z) => z.id === 'zone_pan_india') || DEFAULT_ZONE_SETTINGS[2];
+
+  const findZone = (key: string, altNames: string[], fallbackIdx: number) => {
+    return (
+      settings.find((z) => {
+        const idLower = String(z.id || '').toLowerCase();
+        const nameLower = String(z.zoneName || '').toLowerCase();
+        if (idLower === key.toLowerCase()) return true;
+        return altNames.some((alt) => idLower.includes(alt) || nameLower.includes(alt));
+      }) || DEFAULT_ZONE_SETTINGS[fallbackIdx]
+    );
+  };
+
+  const zoneNagarNigam = findZone('zone_nagar_nigam', ['nagar', 'city', 'zone 1', 'zone_1'], 0);
+  const zoneDehat = findZone('zone_dehat', ['dehat', 'rural', 'zone 2', 'zone_2'], 1);
+  const zonePanIndia = findZone('zone_pan_india', ['pan', 'india', 'outside', 'zone 3', 'zone_3'], 2);
 
   if (!cleaned || cleaned.length !== 6) {
     return zonePanIndia;
@@ -147,6 +184,13 @@ export function calculateZoneDelivery(
   const zone = resolveZoneByPincode(pincode, settings);
   const zoneType = zone.id === 'zone_nagar_nigam' ? 'nagar_nigam' : zone.id === 'zone_dehat' ? 'dehat' : 'pan_india';
 
+  const isFeeEnabled = zone.isDeliveryFeeEnabled !== false;
+  const baseFee = isFeeEnabled ? Number(zone.standardDeliveryFee || 0) : 0;
+  const extraCharge = (zone.isExtraChargeEnabled !== false && (zone.extraChargeAmount ?? 0) > 0)
+    ? Number(zone.extraChargeAmount)
+    : 0;
+  const standardFeeWithExtra = baseFee + extraCharge;
+
   // Rule 1: Only block checkout if zone is OFF AND user has actually entered a valid 6-digit pincode.
   // If pincode is empty/incomplete, NEVER show "Delivery Closed" — user hasn't selected their zone yet.
   if (!zone.isActive && isPincodeEntered) {
@@ -155,16 +199,18 @@ export function calculateZoneDelivery(
       zoneType,
       zoneLabel: zone.zoneName,
       zoneLabelHi: zone.zoneNameHi,
-      isFreeDelivery: false,
-      deliveryFee: zone.standardDeliveryFee,
+      isFreeDelivery: standardFeeWithExtra === 0,
+      deliveryFee: standardFeeWithExtra,
+      baseDeliveryFee: baseFee,
+      extraTransportCharge: extraCharge,
       amountNeededForFreeDelivery: 0,
       isClosed: true,
       closedMessage: 'Delivery temporarily closed here / आपके क्षेत्र में सेवा अभी बंद है',
     };
   }
 
-  // Rule 2: If free shipping coupon or zero subtotal
-  if (subtotal <= 0 || hasFreeShippingCoupon) {
+  // Rule 2: If free shipping coupon
+  if (hasFreeShippingCoupon) {
     return {
       zone,
       zoneType,
@@ -172,7 +218,24 @@ export function calculateZoneDelivery(
       zoneLabelHi: zone.zoneNameHi,
       isFreeDelivery: true,
       deliveryFee: 0,
+      baseDeliveryFee: 0,
+      extraTransportCharge: 0,
       amountNeededForFreeDelivery: 0,
+    };
+  }
+
+  // If subtotal is 0 or negative (empty cart or invalid), do not grant free delivery
+  if (subtotal <= 0) {
+    return {
+      zone,
+      zoneType,
+      zoneLabel: zone.zoneName,
+      zoneLabelHi: zone.zoneNameHi,
+      isFreeDelivery: standardFeeWithExtra === 0,
+      deliveryFee: standardFeeWithExtra,
+      baseDeliveryFee: baseFee,
+      extraTransportCharge: extraCharge,
+      amountNeededForFreeDelivery: zone.freeDeliveryThreshold,
     };
   }
 
@@ -186,6 +249,8 @@ export function calculateZoneDelivery(
       zoneLabelHi: zone.zoneNameHi,
       isFreeDelivery: true,
       deliveryFee: 0,
+      baseDeliveryFee: 0,
+      extraTransportCharge: 0,
       amountNeededForFreeDelivery: 0,
     };
   }
@@ -196,8 +261,10 @@ export function calculateZoneDelivery(
     zoneType,
     zoneLabel: zone.zoneName,
     zoneLabelHi: zone.zoneNameHi,
-    isFreeDelivery: false,
-    deliveryFee: zone.standardDeliveryFee,
+    isFreeDelivery: standardFeeWithExtra === 0,
+    deliveryFee: standardFeeWithExtra,
+    baseDeliveryFee: baseFee,
+    extraTransportCharge: extraCharge,
     amountNeededForFreeDelivery: freeDeliveryOn ? Math.max(0, zone.freeDeliveryThreshold - subtotal) : 0,
   };
 }

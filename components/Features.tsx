@@ -1,10 +1,56 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { Truck, RotateCcw, DollarSign, Shield } from 'lucide-react';
 import { useShippingSettings } from '@/context/ShippingSettingsContext';
+import { resolveZoneByPincode } from '@/lib/zoneShipping';
 
 export default function Features() {
   const { settings, zoneSettings, isFreeDeliveryGloballyActive } = useShippingSettings();
+  const [activePincode, setActivePincode] = useState('');
+
+  useEffect(() => {
+    const syncPin = (e?: Event) => {
+      try {
+        if (e && 'detail' in e) {
+          const detail = (e as CustomEvent<{ pincode?: string }>).detail;
+          if (detail?.pincode) {
+            setActivePincode(detail.pincode);
+            return;
+          }
+        }
+        const pinInfo = localStorage.getItem('ar_user_pincode_info');
+        if (pinInfo) {
+          const parsed = JSON.parse(pinInfo);
+          if (parsed.pincode) {
+            setActivePincode(parsed.pincode);
+            return;
+          }
+        }
+        const addr = localStorage.getItem('ar_user_address');
+        if (addr) {
+          const parsed = JSON.parse(addr);
+          if (parsed.pincode) {
+            setActivePincode(parsed.pincode);
+            return;
+          }
+        }
+      } catch {}
+    };
+
+    syncPin();
+    window.addEventListener('storage', syncPin);
+    window.addEventListener('ar_location_changed', syncPin);
+    return () => {
+      window.removeEventListener('storage', syncPin);
+      window.removeEventListener('ar_location_changed', syncPin);
+    };
+  }, []);
+
+  const matchedZone = resolveZoneByPincode(activePincode, zoneSettings);
+  const returnDays = matchedZone?.returnWindowDays ?? 0;
+  const isReturnActive = matchedZone?.isReturnEnabled !== false && returnDays > 0;
+
   const features = [
     {
       icon: Truck,
@@ -17,8 +63,8 @@ export default function Features() {
     },
     {
       icon: RotateCcw,
-      title: '7 Days Return',
-      description: 'Easy & Hassle Free',
+      title: isReturnActive ? `${returnDays} Day${returnDays === 1 ? '' : 's'} Return` : 'No Returns',
+      description: isReturnActive ? 'Easy & Hassle Free' : 'Non-Returnable in this Zone',
     },
     {
       icon: DollarSign,

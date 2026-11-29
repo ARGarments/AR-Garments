@@ -495,6 +495,8 @@ export default function ProductDetailPage() {
                 category: p.category as string,
                 image: p.image as string,
                 active: p.active as boolean,
+                deliveryType: ((p.delivery_type === 'low_margin' || p.deliveryType === 'low_margin') ? 'low_margin' : 'standard') as 'standard' | 'low_margin',
+                delivery_type: ((p.delivery_type === 'low_margin' || p.deliveryType === 'low_margin') ? 'low_margin' : 'standard') as 'standard' | 'low_margin',
               }));
             setRelatedProducts(related);
           })
@@ -1518,6 +1520,10 @@ export default function ProductDetailPage() {
                     <p className="text-[11px] font-black leading-tight min-[380px]:text-sm">
                       {currentZoneResult.isFreeDelivery
                         ? 'FREE Delivery'
+                        : currentZoneResult.baseDeliveryFee === 0 && currentZoneResult.extraTransportCharge > 0
+                        ? 'Transport Charges: ₹' + currentZoneResult.deliveryFee
+                        : currentZoneResult.baseDeliveryFee > 0 && currentZoneResult.extraTransportCharge > 0
+                        ? 'Delivery & Transport: ₹' + currentZoneResult.deliveryFee
                         : 'Delivery Charges: ₹' + currentZoneResult.deliveryFee}
                     </p>
                     <p className="mt-0.5 flex items-center gap-1 text-[9px] font-medium leading-none text-gray-500 min-[380px]:text-[10px]">
@@ -1526,6 +1532,8 @@ export default function ProductDetailPage() {
                         {currentZoneResult.zone.zoneName}
                         {currentZoneResult.isFreeDelivery
                           ? ' • Free delivery applied'
+                          : currentZoneResult.baseDeliveryFee === 0 && currentZoneResult.extraTransportCharge > 0
+                          ? ' • Advance transport charge'
                           : currentZoneResult.zone.freeDeliveryThreshold > 0
                           ? ' • Free above ₹' + currentZoneResult.zone.freeDeliveryThreshold.toLocaleString('en-IN')
                           : ''}
@@ -1551,8 +1559,16 @@ export default function ProductDetailPage() {
                     <PackageCheck size={19} strokeWidth={2.1} className="min-[380px]:h-[22px] min-[380px]:w-[22px]" />
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-[9px] font-black leading-tight text-gray-900 min-[380px]:text-[10px]">Easy Returns</span>
-                    <span className="mt-0.5 block text-[8px] leading-tight text-gray-500 min-[380px]:text-[9px]">7 Days Policy</span>
+                    <span className="block text-[9px] font-black leading-tight text-gray-900 min-[380px]:text-[10px]">
+                      {effectiveIsNonReturnable || currentZoneResult.zone.isReturnEnabled === false || (currentZoneResult.zone.returnWindowDays ?? 0) <= 0
+                        ? 'Non-Returnable'
+                        : 'Easy Returns'}
+                    </span>
+                    <span className="mt-0.5 block text-[8px] leading-tight text-gray-500 min-[380px]:text-[9px]">
+                      {effectiveIsNonReturnable || currentZoneResult.zone.isReturnEnabled === false || (currentZoneResult.zone.returnWindowDays ?? 0) <= 0
+                        ? 'No Returns'
+                        : `${currentZoneResult.zone.returnWindowDays} Day${currentZoneResult.zone.returnWindowDays === 1 ? '' : 's'} Policy`}
+                    </span>
                   </span>
                 </div>
                 <div className="grid min-w-0 grid-cols-[32px_minmax(0,1fr)] items-center gap-1 pl-1.5 text-left min-[380px]:grid-cols-[40px_minmax(0,1fr)] min-[380px]:gap-2 min-[380px]:pl-2">
@@ -1968,12 +1984,18 @@ export default function ProductDetailPage() {
                   <p className="text-sm font-black">
                     {currentZoneResult.isFreeDelivery
                       ? 'FREE Delivery'
+                      : currentZoneResult.baseDeliveryFee === 0 && currentZoneResult.extraTransportCharge > 0
+                      ? 'Transport Charges: ₹' + currentZoneResult.deliveryFee
+                      : currentZoneResult.baseDeliveryFee > 0 && currentZoneResult.extraTransportCharge > 0
+                      ? 'Delivery & Transport: ₹' + currentZoneResult.deliveryFee
                       : 'Delivery Charges: ₹' + currentZoneResult.deliveryFee}
                   </p>
                   <p className="text-[10px] font-medium text-gray-500">
                     {currentZoneResult.zone.zoneName}
                     {currentZoneResult.isFreeDelivery
                       ? ' • Free delivery applied'
+                      : currentZoneResult.baseDeliveryFee === 0 && currentZoneResult.extraTransportCharge > 0
+                      ? ' • Advance transport charge'
                       : currentZoneResult.zone.freeDeliveryThreshold > 0
                       ? ' • Free delivery on orders above ₹' + currentZoneResult.zone.freeDeliveryThreshold.toLocaleString('en-IN')
                       : ' • Standard delivery fee applies'}
@@ -1992,8 +2014,16 @@ export default function ProductDetailPage() {
               </div>
               <div className="flex min-w-0 flex-col items-center gap-1 px-1 sm:px-2">
                 <RotateCcw size={20} className="text-[#083028]" />
-                <span className="text-[10px] font-black text-gray-800">7 Days Return</span>
-                <span className="text-[9px] text-gray-500">Hassle-free pickups</span>
+                <span className="text-[10px] font-black text-gray-800">
+                  {effectiveIsNonReturnable || currentZoneResult.zone.isReturnEnabled === false || (currentZoneResult.zone.returnWindowDays ?? 0) <= 0
+                    ? 'No Returns'
+                    : `${currentZoneResult.zone.returnWindowDays} Day${currentZoneResult.zone.returnWindowDays === 1 ? '' : 's'} Return`}
+                </span>
+                <span className="text-[9px] text-gray-500">
+                  {effectiveIsNonReturnable || currentZoneResult.zone.isReturnEnabled === false || (currentZoneResult.zone.returnWindowDays ?? 0) <= 0
+                    ? 'Non-returnable item'
+                    : 'Hassle-free pickups'}
+                </span>
               </div>
               <div className="flex min-w-0 flex-col items-center gap-1 px-1 sm:px-2">
                 <ShieldCheck size={20} className="text-[#083028]" />

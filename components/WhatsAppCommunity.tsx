@@ -11,7 +11,7 @@ export default function WhatsAppCommunity({ channelUrl }: WhatsAppCommunityProps
     channelUrl ||
     process.env.NEXT_PUBLIC_WHATSAPP_CHANNEL_URL ||
     process.env.NEXT_PUBLIC_WHATSAPP_COMMUNITY_URL ||
-    'https://wa.me/919876543210?text=Hello%20AR%20Garments,%20I%20would%20like%20to%20join%20your%20WhatsApp%20Channel%20and%20Community.';
+    'https://whatsapp.com/channel/0029VbBl9xnGU3BOmUSpD23V';
 
   return (
     <section data-reveal className="content-auto-section py-6 bg-white">

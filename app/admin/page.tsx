@@ -71,6 +71,11 @@ export default function AdminDashboard() {
   const [queriesCount, setQueriesCount] = useState(0);
   const [unreadQueriesCount, setUnreadQueriesCount] = useState(0);
   const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
+  const [websiteVisitors, setWebsiteVisitors] = useState<{ totalVisits: number; uniqueVisitors: number; todayVisitors: number }>({
+    totalVisits: 0,
+    uniqueVisitors: 0,
+    todayVisitors: 0,
+  });
 
   // Filter & Search states for Recent Orders Table
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'actual' | 'cancelled' | 'returned' | 'pending'>('all');
@@ -173,6 +178,21 @@ export default function AdminDashboard() {
             setUnreadQueriesCount(data?.counts?.unread ?? list.filter((m: { status: string }) => m.status === 'unread').length);
           }
         }
+      } catch {}
+
+      // 9. Fetch website visitors (real-time traffic)
+      try {
+        const res = await fetch('/api/analytics/visitors', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (isMounted) {
+            setWebsiteVisitors({
+              totalVisits: Number(data.totalVisits) || 0,
+              uniqueVisitors: Number(data.uniqueVisitors) || 0,
+              todayVisitors: Number(data.todayVisitors) || 0,
+            });
+          }
+        }
       } catch {} finally {
         if (isMounted) setLoading(false);
       }
@@ -180,8 +200,26 @@ export default function AdminDashboard() {
 
     loadDashboardData();
 
+    // Poll visitor count every 15 seconds for real-time live updates
+    const visitorInterval = setInterval(async () => {
+      try {
+        const res = await fetch('/api/analytics/visitors', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (isMounted) {
+            setWebsiteVisitors({
+              totalVisits: Number(data.totalVisits) || 0,
+              uniqueVisitors: Number(data.uniqueVisitors) || 0,
+              todayVisitors: Number(data.todayVisitors) || 0,
+            });
+          }
+        }
+      } catch {}
+    }, 15000);
+
     return () => {
       isMounted = false;
+      clearInterval(visitorInterval);
     };
   }, []);
 
@@ -581,29 +619,46 @@ export default function AdminDashboard() {
           </div>
         </Link>
 
-        {/* 5. RETURN ORDERS AMOUNT CARD (Orange) */}
-        <Link
-          href="/admin/orders"
-          className="rounded-2xl p-5 bg-[#F97316] text-white shadow-xs hover:shadow-md transition-all flex flex-col justify-between group block"
-        >
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-bold tracking-tight text-white/95">Return Orders Amount</span>
+        {/* 5. RETURN ORDERS AMOUNT CARD (Orange) with Website Visitors on Top */}
+        <div className="rounded-2xl p-5 bg-[#F97316] text-white shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+          {/* Top Half: Real-time Website Visitors */}
+          <div className="pb-3 border-b border-white/20">
+            <div className="flex items-center justify-between">
+              <span className="text-3xl font-black text-white tracking-tight">
+                {websiteVisitors.uniqueVisitors.toLocaleString('en-IN')}
+              </span>
+              <span className="text-[10px] font-extrabold text-white bg-black/25 px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Live
+              </span>
             </div>
-            <p className="text-3xl font-black text-white tracking-tight">
-              ₹{returnedOrdersAmount.toLocaleString('en-IN')}
+            <p className="text-xs font-bold text-white/95 mt-1 flex items-center justify-between">
+              <span className="flex items-center gap-1">
+                <Users size={12} className="text-white/80" /> Website Visitors
+              </span>
+              <span className="text-[10px] text-white/80 font-normal">
+                {websiteVisitors.totalVisits.toLocaleString('en-IN')} views
+              </span>
             </p>
-            <p className="text-xs font-semibold text-white/90 mt-1.5">Returned / RTO Value</p>
           </div>
-          <div className="mt-4 pt-2 border-t border-white/20 flex items-center justify-between">
-            <span className="text-[11px] font-bold text-white/90">
-              {returnRatePercent}% return rate ({returnedOrders.length} orders)
-            </span>
-            <span className="text-[10px] bg-white/20 text-white font-bold px-2 py-0.5 rounded-full">
-              {returnedOrders.length} orders
-            </span>
-          </div>
-        </Link>
+
+          {/* Bottom Half: Return Orders Amount */}
+          <Link href="/admin/orders" className="block pt-3 group">
+            <div className="flex items-center justify-between">
+              <span className="text-3xl font-black text-white tracking-tight">
+                ₹{returnedOrdersAmount.toLocaleString('en-IN')}
+              </span>
+              <span className="text-[10px] bg-white/20 text-white font-bold px-2 py-0.5 rounded-full">
+                {returnedOrders.length} orders
+              </span>
+            </div>
+            <p className="text-xs font-bold text-white/95 mt-1 flex items-center justify-between">
+              <span>Return Orders Amount</span>
+              <span className="text-[10px] text-white/80 font-normal">
+                {returnRatePercent}% return rate
+              </span>
+            </p>
+          </Link>
+        </div>
       </div>
 
       {/* ORDER PIPELINE STATUS (Matching Image 2) */}

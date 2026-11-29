@@ -1,30 +1,26 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { getServiceSupabase } from '@/lib/supabase';
 
-function getAdminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
-}
+const CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+};
 
 // GET /api/hero-slides — fetch all slides ordered by sort_order
 export async function GET() {
-  const supabase = getAdminClient();
+  const supabase = getServiceSupabase();
   const { data, error } = await supabase
     .from('hero_slides')
     .select('*')
     .order('sort_order');
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data);
+  return NextResponse.json(data, { headers: CACHE_HEADERS });
 }
 
 // POST /api/hero-slides — create a new slide
 export async function POST(request: Request) {
   const body = await request.json();
-  const supabase = getAdminClient();
+  const supabase = getServiceSupabase();
 
   const { data, error } = await supabase
     .from('hero_slides')
@@ -53,7 +49,7 @@ export async function PATCH(request: Request) {
   const id = searchParams.get('id');
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
 
-  const supabase = getAdminClient();
+  const supabase = getServiceSupabase();
   const patch: Record<string, unknown> = {};
   if (body.title !== undefined) patch.title = body.title;
   if (body.subtitle !== undefined) patch.subtitle = body.subtitle;
@@ -81,7 +77,7 @@ export async function DELETE(request: Request) {
   const id = searchParams.get('id');
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
 
-  const supabase = getAdminClient();
+  const supabase = getServiceSupabase();
   const { error } = await supabase.from('hero_slides').delete().eq('id', id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ success: true });

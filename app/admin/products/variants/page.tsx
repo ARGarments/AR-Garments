@@ -136,19 +136,19 @@ function SectionCard({ title, subtitle, icon, children, action }: {
 }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-      <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 bg-gray-50/50">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-[#083028]/10 flex items-center justify-center text-[#083028]">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-gray-100 bg-gray-50/50">
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#083028]/10 flex items-center justify-center text-[#083028] shrink-0">
             {icon}
           </div>
           <div>
-            <h2 className="text-sm font-bold text-gray-900">{title}</h2>
-            {subtitle && <p className="text-[11px] text-gray-500 mt-0.5">{subtitle}</p>}
+            <h2 className="text-xs sm:text-sm font-bold text-gray-900">{title}</h2>
+            {subtitle && <p className="text-[10px] sm:text-[11px] text-gray-500 mt-0.5">{subtitle}</p>}
           </div>
         </div>
-        {action}
+        {action && <div className="shrink-0">{action}</div>}
       </div>
-      <div className="p-5 space-y-4">
+      <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
         {children}
       </div>
     </div>
@@ -165,6 +165,8 @@ function VariantPageContent() {
   const isDraftMode = searchParams.get('draft') === 'true';
 
   const [products, setProducts] = useState<ParentProduct[]>([]);
+  const [categoryList, setCategoryList] = useState<Array<{ id: string; name: string; parentId: string | null }>>([]);
+  const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string>('');
   const [selectedProductId, setSelectedProductId] = useState<string>(queryProductId);
   const [selectedProduct, setSelectedProduct] = useState<ParentProduct | null>(null);
   const [existingVariants, setExistingVariants] = useState<VariantFormData[]>([]);
@@ -225,7 +227,7 @@ function VariantPageContent() {
           setAvailableTags((prev) => Array.from(new Set([...prev, ...parsed])));
         }
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const handleAddTag = () => {
@@ -233,7 +235,7 @@ function VariantPageContent() {
     if (!newTag) return;
     setAvailableTags((prev) => {
       const updated = Array.from(new Set([...prev, newTag]));
-      try { localStorage.setItem('ar_available_tags', JSON.stringify(updated)); } catch {}
+      try { localStorage.setItem('ar_available_tags', JSON.stringify(updated)); } catch { }
       return updated;
     });
     if (!(variantForm.tags || []).includes(newTag)) {
@@ -245,7 +247,7 @@ function VariantPageContent() {
   const handleDeleteAvailableTag = (tagToDelete: string) => {
     setAvailableTags((prev) => {
       const updated = prev.filter((t) => t !== tagToDelete);
-      try { localStorage.setItem('ar_available_tags', JSON.stringify(updated)); } catch {}
+      try { localStorage.setItem('ar_available_tags', JSON.stringify(updated)); } catch { }
       return updated;
     });
     setVariantForm((prev) => ({
@@ -339,15 +341,25 @@ function VariantPageContent() {
   useEffect(() => {
     async function loadProducts() {
       try {
-        const res = await fetch('/api/products');
-        if (res.ok) {
-          const data = await res.json();
+        const [prodRes, catRes] = await Promise.all([
+          fetch('/api/products'),
+          fetch('/api/categories?active=true', { cache: 'no-store' }),
+        ]);
+
+        if (catRes.ok) {
+          const catData = await catRes.json();
+          if (Array.isArray(catData)) setCategoryList(catData);
+        }
+
+        if (prodRes.ok) {
+          const data = await prodRes.json();
           if (Array.isArray(data)) {
             setProducts(data);
             if (queryProductId) {
               const matched = data.find((p: ParentProduct) => String(p.id) === String(queryProductId));
               if (matched) {
                 setSelectedProduct(matched);
+                setSelectedSubcategoryId(matched.subcategoryId || matched.subcategory_id || '');
                 // Pre-populate variant specs, size, and size chart from parent product!
                 const sc = matched.sizeChart || matched.size_chart;
                 if (sc && Array.isArray(sc.metrics) && Array.isArray(sc.rows)) {
@@ -364,13 +376,15 @@ function VariantPageContent() {
                   fabric: matched.fabric || prev.fabric,
                   pricePerPiece: matched.pricePerPiece || prev.pricePerPiece,
                   totalSetPrice: matched.totalSetPrice || prev.totalSetPrice,
+                  deliveryType: (matched.delivery_type === 'low_margin' || matched.deliveryType === 'low_margin') ? 'low_margin' : 'standard',
+                  deliveryChargeAmount: Number(matched.delivery_charge_amount || matched.deliveryChargeAmount || 0),
                 }));
               }
             }
           }
         }
       } catch (err) {
-        console.error('Error fetching products:', err);
+        console.error('Error fetching products or categories:', err);
       }
     }
     loadProducts();
@@ -990,43 +1004,17 @@ function VariantPageContent() {
 
   return (
     <div className="min-h-screen bg-gray-50/60 pb-32">
-      {/* ══════════════ TOP BAR ══════════════ */}
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-30 px-4 sm:px-6 py-3 flex items-center justify-between shadow-sm">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin/products"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-gray-900 transition"
-          >
-            <ArrowLeft size={14} />
-            Back to Products
-          </Link>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => toast.info('Saved as draft')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#083028] text-[#083028] rounded-xl text-xs font-semibold hover:bg-emerald-50 transition"
-          >
-            <Star size={13} />
-            Save as Draft
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#083028] text-white rounded-xl text-xs font-bold hover:bg-[#051e19] transition disabled:opacity-60"
-          >
-            {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
-            {editingVariantId ? 'Update Variant' : 'Publish Product'}
-          </button>
-        </div>
-      </div>
-
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-        {/* Page Title */}
-        <div className="flex items-center justify-between">
+      <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-6">
+        {/* Page Header Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-gray-200">
           <div>
-            <h1 className="text-xl font-extrabold text-gray-900">
+            <Link
+              href="/admin/products"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 hover:text-emerald-950 mb-1 transition-colors"
+            >
+              <ArrowLeft size={14} /> Back to Products
+            </Link>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900 tracking-tight">
               {editingVariantId ? 'Edit Product Variant' : 'Add Product Variant'}
             </h1>
             <p className="text-xs text-gray-500 mt-0.5">
@@ -1035,30 +1023,50 @@ function VariantPageContent() {
                 : 'Configure sizes, colors, pricing, and stock for this product variant.'}
             </p>
           </div>
-          {editingVariantId && (
+
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+            {editingVariantId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingVariantId(null);
+                  setVariantForm((prev) => ({
+                    ...prev,
+                    id: `var-${Date.now()}`,
+                    skuId: `SKU-${Date.now().toString().slice(-6)}`,
+                    colour: '',
+                    pricePerPiece: 0,
+                    totalSetPrice: 0,
+                    totalStockPieces: 0,
+                    availablePieces: 0,
+                    availableSets: 0,
+                  }));
+                  setUploadedImages([]);
+                  toast.info('Switched to Add New Variant mode');
+                }}
+                className="text-xs font-bold text-[#083028] bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl hover:bg-emerald-100 transition"
+              >
+                + Add New Variant
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => {
-                setEditingVariantId(null);
-                setVariantForm((prev) => ({
-                  ...prev,
-                  id: `var-${Date.now()}`,
-                  skuId: `SKU-${Date.now().toString().slice(-6)}`,
-                  colour: '',
-                  pricePerPiece: 0,
-                  totalSetPrice: 0,
-                  totalStockPieces: 0,
-                  availablePieces: 0,
-                  availableSets: 0,
-                }));
-                setUploadedImages([]);
-                toast.info('Switched to Add New Variant mode');
-              }}
-              className="text-xs font-bold text-[#083028] bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl hover:bg-emerald-100 transition"
+              onClick={() => toast.info('Saved as draft')}
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 border border-emerald-600 text-emerald-800 bg-white hover:bg-emerald-50 rounded-xl text-xs font-bold transition shadow-xs"
             >
-              + Add New Variant Instead
+              <Star size={13} />
+              <span>Save as Draft</span>
             </button>
-          )}
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#083028] hover:bg-[#051e19] text-white rounded-xl text-xs font-bold transition shadow-md disabled:opacity-50"
+            >
+              {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+              <span>{editingVariantId ? 'Update Variant' : 'Publish Product'}</span>
+            </button>
+          </div>
         </div>
 
         {/* ══════════════ PRODUCT DETAILS CARD ══════════════ */}
@@ -1068,52 +1076,106 @@ function VariantPageContent() {
           icon={<Shirt size={18} />}
         >
           {/* Select product row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <FieldLabel><span className="text-red-500 mr-0.5">*</span> Parent Category</FieldLabel>
-              <select
-                value={selectedProductId}
-                onChange={(e) => {
-                  const pid = e.target.value;
-                  setSelectedProductId(pid);
-                  const found = products.find((p) => String(p.id) === String(pid));
-                  setSelectedProduct(found || null);
-                  if (found) {
-                    const sc = found.sizeChart || found.size_chart;
-                    if (sc && Array.isArray(sc.metrics) && Array.isArray(sc.rows)) {
-                      setSizeChartMetrics(sc.metrics);
-                      setSizeChartRows(sc.rows);
+              <FieldLabel><span className="text-red-500 mr-0.5">*</span> Base Product</FieldLabel>
+              {queryProductId && selectedProduct ? (
+                <div className="w-full px-3.5 py-2.5 bg-gray-100/90 border border-gray-200 rounded-xl text-xs sm:text-sm font-bold text-gray-800 flex items-center justify-between shadow-2xs">
+                  <span className="truncate">{selectedProduct.name} ({selectedProduct.category})</span>
+                  <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold shrink-0">Selected</span>
+                </div>
+              ) : (
+                <select
+                  value={selectedProductId}
+                  onChange={(e) => {
+                    const pid = e.target.value;
+                    setSelectedProductId(pid);
+                    const found = products.find((p) => String(p.id) === String(pid));
+                    setSelectedProduct(found || null);
+                    if (found) {
+                      setSelectedSubcategoryId(found.subcategoryId || found.subcategory_id || '');
+                      const sc = found.sizeChart || found.size_chart;
+                      if (sc && Array.isArray(sc.metrics) && Array.isArray(sc.rows)) {
+                        setSizeChartMetrics(sc.metrics);
+                        setSizeChartRows(sc.rows);
+                      }
+                      setVariantForm((prev) => ({
+                        ...prev,
+                        productId: pid,
+                        size: found.size || prev.size,
+                        hsnCode: found.hsnCode || prev.hsnCode,
+                        weight: found.weight || prev.weight,
+                        weightUnit: found.weightUnit || prev.weightUnit,
+                        gstRate: found.gstRate || prev.gstRate,
+                        fabric: found.fabric || prev.fabric,
+                        pricePerPiece: found.pricePerPiece || prev.pricePerPiece,
+                        totalSetPrice: found.totalSetPrice || prev.totalSetPrice,
+                      }));
                     }
-                    setVariantForm((prev) => ({
-                      ...prev,
-                      productId: pid,
-                      size: found.size || prev.size,
-                      hsnCode: found.hsnCode || prev.hsnCode,
-                      weight: found.weight || prev.weight,
-                      weightUnit: found.weightUnit || prev.weightUnit,
-                      gstRate: found.gstRate || prev.gstRate,
-                      fabric: found.fabric || prev.fabric,
-                      pricePerPiece: found.pricePerPiece || prev.pricePerPiece,
-                      totalSetPrice: found.totalSetPrice || prev.totalSetPrice,
-                    }));
-                  }
-                }}
-                className={inputCls()}
-              >
-                <option value="">Parent Category *</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.category})
-                  </option>
-                ))}
-              </select>
+                  }}
+                  className={inputCls()}
+                >
+                  <option value="">Select Base Product *</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.category})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
+
             <div>
-              <FieldLabel><span className="text-red-500 mr-0.5">*</span> Subcategory</FieldLabel>
-              <select className={inputCls()}>
-                <option value="">Select subcategory</option>
-                {selectedProduct && <option value={selectedProduct.subcategory || ''}>{selectedProduct.subcategory || selectedProduct.category}</option>}
-              </select>
+              <FieldLabel>Parent Category</FieldLabel>
+              <div className="w-full px-3.5 py-2.5 bg-gray-100/80 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-700 truncate">
+                {selectedProduct?.category || 'Select product first'}
+              </div>
+            </div>
+
+            <div>
+              <FieldLabel>Subcategory</FieldLabel>
+              {(() => {
+                const parentCat = categoryList.find(
+                  (c) => !c.parentId && (c.id === selectedProduct?.categoryId || c.name === selectedProduct?.category)
+                );
+                const matchingSubs = parentCat
+                  ? categoryList.filter((c) => c.parentId === parentCat.id)
+                  : [];
+
+                return (
+                  <select
+                    value={selectedSubcategoryId}
+                    onChange={async (e) => {
+                      const newSubId = e.target.value;
+                      setSelectedSubcategoryId(newSubId);
+                      if (selectedProductId) {
+                        try {
+                          await fetch('/api/products', {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              id: selectedProductId,
+                              subcategoryId: newSubId || null,
+                            }),
+                          });
+                          toast.success('Product subcategory updated');
+                        } catch { }
+                      }
+                    }}
+                    disabled={!selectedProduct}
+                    className={inputCls('disabled:opacity-50')}
+                  >
+                    <option value="">
+                      {matchingSubs.length > 0 ? 'Select subcategory' : 'No subcategory under this parent'}
+                    </option>
+                    {matchingSubs.map((sub) => (
+                      <option key={sub.id} value={sub.id}>
+                        {sub.name}
+                      </option>
+                    ))}
+                  </select>
+                );
+              })()}
             </div>
           </div>
 
@@ -1355,9 +1417,8 @@ function VariantPageContent() {
                 return (
                   <div
                     key={index}
-                    className={`flex items-center justify-between p-2.5 sm:p-3 rounded-xl border transition ${
-                      isEditing ? 'bg-emerald-50/70 border-emerald-300 ring-1 ring-emerald-300' : 'bg-gray-50 border-gray-200 hover:bg-gray-100/60'
-                    }`}
+                    className={`flex items-center justify-between p-2.5 sm:p-3 rounded-xl border transition ${isEditing ? 'bg-emerald-50/70 border-emerald-300 ring-1 ring-emerald-300' : 'bg-gray-50 border-gray-200 hover:bg-gray-100/60'
+                      }`}
                   >
                     {isEditing ? (
                       <div className="flex-1 grid grid-cols-1 sm:grid-cols-5 gap-2 items-center mr-2">
@@ -1791,11 +1852,10 @@ function VariantPageContent() {
                     partyCostPrice: !prev.partyInvolved ? (prev.partyCostPrice || prev.purchasePrice || 0) : 0,
                   }))
                 }
-                className={`px-3 py-1 rounded-lg text-xs font-black transition-all cursor-pointer ${
-                  variantForm.partyInvolved
+                className={`px-3 py-1 rounded-lg text-xs font-black transition-all cursor-pointer ${variantForm.partyInvolved
                     ? 'bg-amber-600 text-white shadow-xs'
                     : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                }`}
+                  }`}
               >
                 {variantForm.partyInvolved ? 'YES (Party Assigned)' : 'NO (Main Store)'}
               </button>
@@ -1947,7 +2007,7 @@ function VariantPageContent() {
                   <option value="low_margin">Low Margin / Wholesale (+ Delivery - Orange Tag)</option>
                 </select>
                 <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">
-                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
                 </div>
               </div>
             </div>
@@ -1964,7 +2024,7 @@ function VariantPageContent() {
               )}
             </div>
             <p className="text-[10px] text-gray-400 leading-relaxed">
-              <strong>Standard Item:</strong> Follows zone-based free delivery thresholds (green tag shown when eligible).<br/>
+              <strong>Standard Item:</strong> Follows zone-based free delivery thresholds (green tag shown when eligible).<br />
               <strong>Low Margin / Wholesale:</strong> Always shows a delivery charge (orange tag). This product does NOT count towards the free delivery threshold, even if the cart total is high.
             </p>
           </div>
@@ -2076,11 +2136,10 @@ function VariantPageContent() {
               return (
                 <div
                   key={tag}
-                  className={`flex items-center justify-between gap-2 p-3 rounded-xl border transition-colors ${
-                    isChecked
+                  className={`flex items-center justify-between gap-2 p-3 rounded-xl border transition-colors ${isChecked
                       ? 'bg-emerald-50/40 border-emerald-400'
                       : 'bg-white border-gray-200 hover:border-[#083028]'
-                  }`}
+                    }`}
                 >
                   <label className="flex items-center gap-3 cursor-pointer flex-1 min-w-0">
                     <input
@@ -2174,8 +2233,8 @@ function VariantPageContent() {
                 <p className="text-xs text-gray-500">No variants created yet for this product.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
+              <div className="overflow-x-auto -mx-3.5 sm:mx-0">
+                <table className="w-full text-xs min-w-[700px]">
                   <thead className="bg-gray-50 border-b border-gray-100 text-gray-500 uppercase font-semibold text-[10px]">
                     <tr>
                       <th className="px-4 py-2.5 text-left">Images</th>
@@ -2191,122 +2250,122 @@ function VariantPageContent() {
                     {existingVariants.map((v) => {
                       const variantImages = Array.isArray(v.images) ? v.images : [];
                       return (
-                      <tr key={v.id} className="hover:bg-gray-50/70 transition">
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-1.5 flex-wrap max-w-[220px]">
-                            {variantImages.length === 0 ? (
-                              <div className="w-10 h-10 rounded-lg border border-dashed border-gray-300 bg-gray-50 flex items-center justify-center text-gray-300">
-                                <ImageIcon size={16} />
-                              </div>
-                            ) : (
-                              variantImages.slice(0, 3).map((img, idx) => (
-                                <div key={idx} className="relative group w-10 h-10 rounded-lg overflow-hidden border border-gray-200 bg-gray-50 flex-shrink-0">
-                                  <Image
-                                    src={img}
-                                    alt={`Variant image ${idx + 1}`}
-                                    fill
-                                    className="object-cover"
-                                    unoptimized
-                                  />
-                                  <button
-                                    type="button"
-                                    title="Delete image"
-                                    onClick={() => handleDeleteVariantSingleImage(v.id, idx)}
-                                    className="absolute inset-0 bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
-                                  >
-                                    <Trash2 size={12} className="text-red-400" />
-                                  </button>
+                        <tr key={v.id} className="hover:bg-gray-50/70 transition">
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-1.5 flex-wrap max-w-[220px]">
+                              {variantImages.length === 0 ? (
+                                <div className="w-10 h-10 rounded-lg border border-dashed border-gray-300 bg-gray-50 flex items-center justify-center text-gray-300">
+                                  <ImageIcon size={16} />
                                 </div>
-                              ))
-                            )}
-                            {variantImages.length > 3 && (
+                              ) : (
+                                variantImages.slice(0, 3).map((img, idx) => (
+                                  <div key={idx} className="relative group w-10 h-10 rounded-lg overflow-hidden border border-gray-200 bg-gray-50 flex-shrink-0">
+                                    <Image
+                                      src={img}
+                                      alt={`Variant image ${idx + 1}`}
+                                      fill
+                                      className="object-cover"
+                                      unoptimized
+                                    />
+                                    <button
+                                      type="button"
+                                      title="Delete image"
+                                      onClick={() => handleDeleteVariantSingleImage(v.id, idx)}
+                                      className="absolute inset-0 bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
+                                    >
+                                      <Trash2 size={12} className="text-red-400" />
+                                    </button>
+                                  </div>
+                                ))
+                              )}
+                              {variantImages.length > 3 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setImageModalVariant(v)}
+                                  className="w-10 h-10 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-[10px] flex items-center justify-center transition flex-shrink-0"
+                                >
+                                  +{variantImages.length - 3}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setImageModalVariant(v)}
-                                className="w-10 h-10 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-[10px] flex items-center justify-center transition flex-shrink-0"
+                                title="Manage & Add Images"
+                                className="w-10 h-10 rounded-lg border border-dashed border-emerald-400 hover:border-emerald-600 bg-emerald-50/50 hover:bg-emerald-50 text-[#083028] flex flex-col items-center justify-center transition flex-shrink-0"
                               >
-                                +{variantImages.length - 3}
+                                <Plus size={14} />
+                                <span className="text-[8px] font-bold leading-none mt-0.5">Add</span>
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setImageModalVariant(v)}
-                              title="Manage & Add Images"
-                              className="w-10 h-10 rounded-lg border border-dashed border-emerald-400 hover:border-emerald-600 bg-emerald-50/50 hover:bg-emerald-50 text-[#083028] flex flex-col items-center justify-center transition flex-shrink-0"
-                            >
-                              <Plus size={14} />
-                              <span className="text-[8px] font-bold leading-none mt-0.5">Add</span>
-                            </button>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="font-mono font-bold text-gray-900 bg-gray-100 px-2 py-0.5 rounded">
-                            {v.skuId || '—'}
-                          </span>
-                          <p className="text-[10px] text-emerald-800 font-semibold mt-0.5 capitalize">
-                            {v.variantType === 'set_size' ? 'Set Size' : 'Inventory (N)'}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3 font-medium text-gray-800">
-                          {v.size} • {v.piecesPerSet} pcs
-                        </td>
-                        <td className="px-4 py-3 text-gray-600">
-                          {v.colour || '—'} {v.fabric ? `(${v.fabric})` : ''}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="font-bold text-[#083028]">₹{v.totalSetPrice}</span>
-                          <span className="text-[10px] text-gray-400 block">₹{v.pricePerPiece}/pc</span>
-                        </td>
-                        <td className="px-4 py-3 font-medium text-gray-700">
-                          {v.totalStockPieces} pcs
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingVariantId(v.id);
-                                setVariantForm(v);
-                                if (v.description) {
-                                  setDescription(v.description);
-                                  setDescCharCount(v.description.replace(/<[^>]*>/g, '').length);
-                                  if (editorRef.current) {
-                                    editorRef.current.innerHTML = v.description;
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="font-mono font-bold text-gray-900 bg-gray-100 px-2 py-0.5 rounded">
+                              {v.skuId || '—'}
+                            </span>
+                            <p className="text-[10px] text-emerald-800 font-semibold mt-0.5 capitalize">
+                              {v.variantType === 'set_size' ? 'Set Size' : 'Inventory (N)'}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3 font-medium text-gray-800">
+                            {v.size} • {v.piecesPerSet} pcs
+                          </td>
+                          <td className="px-4 py-3 text-gray-600">
+                            {v.colour || '—'} {v.fabric ? `(${v.fabric})` : ''}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="font-bold text-[#083028]">₹{v.totalSetPrice}</span>
+                            <span className="text-[10px] text-gray-400 block">₹{v.pricePerPiece}/pc</span>
+                          </td>
+                          <td className="px-4 py-3 font-medium text-gray-700">
+                            {v.totalStockPieces} pcs
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingVariantId(v.id);
+                                  setVariantForm(v);
+                                  if (v.description) {
+                                    setDescription(v.description);
+                                    setDescCharCount(v.description.replace(/<[^>]*>/g, '').length);
+                                    if (editorRef.current) {
+                                      editorRef.current.innerHTML = v.description;
+                                    }
+                                  } else {
+                                    setDescription('');
+                                    setDescCharCount(0);
+                                    if (editorRef.current) {
+                                      editorRef.current.innerHTML = '';
+                                    }
                                   }
-                                } else {
-                                  setDescription('');
-                                  setDescCharCount(0);
-                                  if (editorRef.current) {
-                                    editorRef.current.innerHTML = '';
+                                  if (Array.isArray(v.images) && v.images.length > 0) {
+                                    setUploadedImages(v.images);
+                                  } else {
+                                    setUploadedImages([]);
                                   }
-                                }
-                                if (Array.isArray(v.images) && v.images.length > 0) {
-                                  setUploadedImages(v.images);
-                                } else {
-                                  setUploadedImages([]);
-                                }
-                                if (v.sizeChart && Array.isArray(v.sizeChart.metrics) && Array.isArray(v.sizeChart.rows)) {
-                                  setSizeChartMetrics(v.sizeChart.metrics);
-                                  setSizeChartRows(v.sizeChart.rows);
-                                }
-                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                                toast.info(`Editing variant ${v.skuId || v.size}`);
-                              }}
-                              className="p-1.5 text-[#083028] hover:bg-emerald-50 rounded-lg transition"
-                            >
-                              <Edit2 size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteVariant(v.id)}
-                              className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
+                                  if (v.sizeChart && Array.isArray(v.sizeChart.metrics) && Array.isArray(v.sizeChart.rows)) {
+                                    setSizeChartMetrics(v.sizeChart.metrics);
+                                    setSizeChartRows(v.sizeChart.rows);
+                                  }
+                                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                                  toast.info(`Editing variant ${v.skuId || v.size}`);
+                                }}
+                                className="p-1.5 text-[#083028] hover:bg-emerald-50 rounded-lg transition"
+                              >
+                                <Edit2 size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteVariant(v.id)}
+                                className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
                     })}
                   </tbody>
                 </table>
@@ -2317,8 +2376,8 @@ function VariantPageContent() {
       </div>
 
       {/* ══════════════ BOTTOM ACTION BAR ══════════════ */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-gray-200 shadow-lg">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3">
+      <div className="fixed bottom-0 left-0 lg:left-60 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-gray-200 shadow-lg">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3">
           {/* Buttons Row */}
           <div className="flex items-center justify-between gap-3">
             <Link
@@ -2386,48 +2445,47 @@ function VariantPageContent() {
                 const selectedSizes = variantForm.size.split(',').map((x) => x.trim()).filter(Boolean);
                 const isSelected = selectedSizes.includes(s);
                 return (
-                <div key={s} className="flex items-center justify-between py-2.5">
-                  <div className="flex items-center gap-1.5 flex-1 min-w-0 pr-2">
-                    <span className="text-sm font-semibold text-gray-800 truncate">{s}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleEditCustomSize(s)}
-                      title="Edit size name"
-                      className="p-1 text-gray-400 hover:text-[#083028] hover:bg-emerald-50 rounded transition"
-                    >
-                      <Edit2 size={12} />
-                    </button>
+                  <div key={s} className="flex items-center justify-between py-2.5">
+                    <div className="flex items-center gap-1.5 flex-1 min-w-0 pr-2">
+                      <span className="text-sm font-semibold text-gray-800 truncate">{s}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleEditCustomSize(s)}
+                        title="Edit size name"
+                        className="p-1 text-gray-400 hover:text-[#083028] hover:bg-emerald-50 rounded transition"
+                      >
+                        <Edit2 size={12} />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVariantForm((prev) => {
+                            const prevSizes = Array.from(new Set(prev.size.split(',').map((x) => x.trim()).filter(Boolean)));
+                            const nextSizes = isSelected
+                              ? prevSizes.filter((x) => x !== s)
+                              : [...prevSizes, s];
+                            return { ...prev, size: nextSizes.join(', ') };
+                          });
+                        }}
+                        className={`px-4 py-1.5 rounded-lg text-xs font-bold border transition ${isSelected
+                            ? 'bg-[#083028] text-white border-[#083028]'
+                            : 'border-[#083028] text-[#083028] hover:bg-emerald-50'
+                          }`}
+                      >
+                        {isSelected ? 'Selected' : 'Add'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomSize(s)}
+                        title="Delete size"
+                        className="p-1.5 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVariantForm((prev) => {
-                          const prevSizes = Array.from(new Set(prev.size.split(',').map((x) => x.trim()).filter(Boolean)));
-                          const nextSizes = isSelected
-                            ? prevSizes.filter((x) => x !== s)
-                            : [...prevSizes, s];
-                          return { ...prev, size: nextSizes.join(', ') };
-                        });
-                      }}
-                      className={`px-4 py-1.5 rounded-lg text-xs font-bold border transition ${
-                        isSelected
-                          ? 'bg-[#083028] text-white border-[#083028]'
-                          : 'border-[#083028] text-[#083028] hover:bg-emerald-50'
-                      }`}
-                    >
-                      {isSelected ? 'Selected' : 'Add'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCustomSize(s)}
-                      title="Delete size"
-                      className="p-1.5 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
                 );
               })}
             </div>
@@ -2556,7 +2614,7 @@ function VariantPageContent() {
                                         if (variantForm.size === old) {
                                           setVariantForm((prev) => ({ ...prev, size: trimmed }));
                                         }
-                                      } catch {}
+                                      } catch { }
                                     }
                                     toast.success(`Size renamed to "${trimmed}"`);
                                   }

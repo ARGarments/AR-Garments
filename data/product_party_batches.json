@@ -1,5 +1,22 @@
 [
   {
+    "id": "d4347252-6e57-4e8a-a924-cdc43da04ad7",
+    "partyId": null,
+    "partyName": "Main Store",
+    "productId": "prod-1795713546498",
+    "productName": "test4",
+    "variantId": null,
+    "sku": null,
+    "inwardQuantity": 150,
+    "availableQuantity": 150,
+    "partyCostPrice": 0,
+    "sellingPrice": 810,
+    "batchNumber": "BATCH-546736",
+    "notes": "Direct Store Inward (No Party)",
+    "createdAt": "2026-11-26T17:19:06.736Z",
+    "updatedAt": "2026-11-26T17:19:06.736Z"
+  },
+  {
     "id": "2bdcf44d-0628-4192-8955-9e6ab5d73738",
     "partyId": "6542ea1a-642d-4c12-a24d-a49b233be36b",
     "productId": "prod-1793757961883",
