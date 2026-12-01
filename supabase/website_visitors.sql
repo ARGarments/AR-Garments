@@ -27,3 +27,23 @@ CREATE POLICY "Public insert website_visits" ON public.website_visits
 DROP POLICY IF EXISTS "Public select website_visits" ON public.website_visits;
 CREATE POLICY "Public select website_visits" ON public.website_visits
   FOR SELECT USING (true);
+
+-- Fast aggregated stats RPC (avoids PostgREST 1,000-row cap at scale)
+CREATE OR REPLACE FUNCTION public.get_website_visitor_stats(p_today_start TIMESTAMPTZ)
+RETURNS TABLE (
+  total_visits BIGINT,
+  unique_visitors BIGINT,
+  today_visits BIGINT,
+  today_unique_visitors BIGINT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+AS $$
+  SELECT
+    COUNT(*)::BIGINT AS total_visits,
+    COUNT(DISTINCT NULLIF(visitor_id, ''))::BIGINT AS unique_visitors,
+    COUNT(*) FILTER (WHERE visited_at >= p_today_start)::BIGINT AS today_visits,
+    COUNT(DISTINCT NULLIF(visitor_id, '')) FILTER (WHERE visited_at >= p_today_start)::BIGINT AS today_unique_visitors
+  FROM public.website_visits;
+$$;

@@ -182,7 +182,7 @@ export default function AdminDashboard() {
 
       // 9. Fetch website visitors (real-time traffic)
       try {
-        const res = await fetch('/api/analytics/visitors', { cache: 'no-store' });
+        const res = await fetch('/api/site-visit', { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           if (isMounted) {
@@ -203,7 +203,7 @@ export default function AdminDashboard() {
     // Poll visitor count every 15 seconds for real-time live updates
     const visitorInterval = setInterval(async () => {
       try {
-        const res = await fetch('/api/analytics/visitors', { cache: 'no-store' });
+        const res = await fetch('/api/site-visit', { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           if (isMounted) {
