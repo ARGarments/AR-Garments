@@ -11,6 +11,7 @@ import {
 import { getServiceSupabase } from '@/lib/supabase';
 import { ShippingAddress } from '@/lib/orders';
 import { resolveDispatchRouting } from '@/lib/deliveryPartners';
+import { fetchLiveDeliveryZones, fetchLiveDeliveryPartners } from '@/lib/zoneSync';
 import { generateNextOrderId } from '@/lib/orderIdGenerator';
 
 export const runtime = 'nodejs';
@@ -22,6 +23,8 @@ function parseShippingAddress(value: unknown): ShippingAddress {
   }
 
   const address = value as Record<string, unknown>;
+  const gstCompanyName = String(address.gstCompanyName || '').trim();
+  const gstin = String(address.gstin || '').trim().toUpperCase();
   const parsed: ShippingAddress = {
     fullName: String(address.fullName || '').trim(),
     phone: String(address.phone || '').trim(),
@@ -30,6 +33,8 @@ function parseShippingAddress(value: unknown): ShippingAddress {
     city: String(address.city || '').trim(),
     state: String(address.state || '').trim(),
     pincode: String(address.pincode || '').trim(),
+    ...(gstCompanyName ? { gstCompanyName } : {}),
+    ...(gstin ? { gstin } : {}),
   };
 
   if (
@@ -55,7 +60,11 @@ export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
     const shippingAddress = parseShippingAddress(body.shippingAddress);
-    const routing = resolveDispatchRouting(shippingAddress.pincode);
+    const [liveZones, livePartners] = await Promise.all([
+      fetchLiveDeliveryZones(),
+      fetchLiveDeliveryPartners(),
+    ]);
+    const routing = resolveDispatchRouting(shippingAddress.pincode, liveZones, livePartners);
     if (routing.isClosed) {
       return NextResponse.json(
         { error: 'Delivery is temporarily closed for this area / आपके क्षेत्र में सेवा अभी बंद है।' },

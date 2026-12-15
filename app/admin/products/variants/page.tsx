@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { Fragment, useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -77,16 +77,43 @@ type ParentProduct = {
   subcategoryId?: string | null;
   subcategory_id?: string | null;
   brand?: string;
+  description?: string;
   image?: string;
   images?: string[];
   price?: string;
+  numeric_price?: number;
+  piecesPerSet?: number;
+  pieces_per_set?: number;
   totalSetPrice?: number;
+  total_set_price?: number;
   pricePerPiece?: number;
+  price_per_piece?: number;
+  purchasePrice?: number;
+  purchase_price?: number;
+  totalStockPieces?: number;
+  total_stock_pieces?: number;
+  stock?: number;
   hsnCode?: string;
+  hsn_code?: string;
+  skuId?: string;
+  sku_id?: string;
+  sku?: string;
   fabric?: string;
+  colour?: string;
+  work?: string;
+  fitShape?: string;
+  fit_shape?: string;
+  sleeveLength?: string;
+  sleeve_length?: string;
+  length?: string;
+  occasion?: string;
+  customSpecifications?: CustomSpec[];
+  custom_specifications?: CustomSpec[];
   weight?: string;
   weightUnit?: string;
+  weight_unit?: string;
   gstRate?: string;
+  gst_rate?: string;
   size?: string;
   sizeChart?: {
     metrics: string[];
@@ -96,6 +123,36 @@ type ParentProduct = {
     metrics: string[];
     rows: Array<{ size: string; values: Record<string, string> }>;
   };
+  youtubeUrl?: string;
+  youtube_url?: string;
+  facebookUrl?: string;
+  facebook_url?: string;
+  instagramUrl?: string;
+  instagram_url?: string;
+  deliveryType?: 'standard' | 'low_margin';
+  delivery_type?: 'standard' | 'low_margin';
+  deliveryChargeAmount?: number;
+  delivery_charge_amount?: number;
+  isNonReturnable?: boolean;
+  is_non_returnable?: boolean;
+  isNewArrival?: boolean;
+  is_new_arrival?: boolean;
+  isBestSeller?: boolean;
+  is_best_seller?: boolean;
+  isPremium?: boolean;
+  is_premium?: boolean;
+  isGold?: boolean;
+  is_gold?: boolean;
+  tags?: string[];
+  active?: boolean;
+  partyInvolved?: boolean;
+  party_involved?: boolean;
+  partyId?: string;
+  party_id?: string;
+  partyName?: string;
+  party_name?: string;
+  partyCostPrice?: number;
+  party_cost_price?: number;
 };
 
 const COMMON_HSN_CODES = [
@@ -167,6 +224,8 @@ function VariantPageContent() {
   const [products, setProducts] = useState<ParentProduct[]>([]);
   const [categoryList, setCategoryList] = useState<Array<{ id: string; name: string; parentId: string | null }>>([]);
   const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string>('');
+  const [variantBrand, setVariantBrand] = useState<string>('');
+  const [variantProductName, setVariantProductName] = useState<string>('');
   const [selectedProductId, setSelectedProductId] = useState<string>(queryProductId);
   const [selectedProduct, setSelectedProduct] = useState<ParentProduct | null>(null);
   const [existingVariants, setExistingVariants] = useState<VariantFormData[]>([]);
@@ -337,6 +396,120 @@ function VariantPageContent() {
     loadSizes();
   }, []);
 
+  // Pre-fill all filled details from the parent product (NEVER fetch parent images)
+  const applyParentProductDefaults = async (parent: ParentProduct) => {
+    setSelectedSubcategoryId(parent.subcategoryId || parent.subcategory_id || '');
+    setVariantBrand(String(parent.brand || ''));
+    setVariantProductName(String(parent.name || ''));
+
+    // Never inherit images from parent product; admin uploads variant images separately
+    setUploadedImages([]);
+
+    const parentDesc = String(parent.description || '');
+    setDescription(parentDesc);
+    setDescCharCount(parentDesc.replace(/<[^>]*>/g, '').length);
+    if (editorRef.current) {
+      editorRef.current.innerHTML = parentDesc;
+    }
+
+    const sc = parent.sizeChart || parent.size_chart;
+    if (sc && Array.isArray(sc.metrics) && Array.isArray(sc.rows)) {
+      setSizeChartMetrics(sc.metrics);
+      setSizeChartRows(sc.rows);
+    }
+
+    const cleanedSizes = String(parent.size || '')
+      .split(',')
+      .map((x: string) => x.trim())
+      .filter((x: string) => x && x.toLowerCase() !== 'free size')
+      .join(', ');
+
+    const pieces = Math.max(1, Number(parent.piecesPerSet ?? parent.pieces_per_set) || 1);
+    const pricePerPc = Number(parent.pricePerPiece ?? parent.price_per_piece ?? parent.numeric_price ?? 0) || 0;
+    const totalSet = Number(parent.totalSetPrice ?? parent.total_set_price) || (pricePerPc * pieces);
+    const totalStock = Number(parent.totalStockPieces ?? parent.total_stock_pieces ?? parent.stock) || 0;
+    const availSets = pieces > 0 ? Math.floor(totalStock / pieces) : 0;
+
+    const rawTags = Array.isArray(parent.tags) ? parent.tags.map(String).filter(Boolean) : [];
+    if (rawTags.length > 0) {
+      setAvailableTags((prev) => Array.from(new Set([...prev, ...rawTags])));
+    }
+
+    const rawSpecs = parent.customSpecifications ?? parent.custom_specifications;
+    const customSpecs: CustomSpec[] = Array.isArray(rawSpecs) ? rawSpecs : [];
+
+    // Resolve party allocation from parent draft OR latest party batch if product is saved
+    let partyInvolved = Boolean(parent.partyInvolved ?? parent.party_involved);
+    let partyId = String(parent.partyId ?? parent.party_id ?? '');
+    let partyName = String(parent.partyName ?? parent.party_name ?? '');
+    let partyCostPrice = Number(parent.partyCostPrice ?? parent.party_cost_price ?? parent.purchasePrice ?? parent.purchase_price ?? 0) || 0;
+
+    if (!partyInvolved && parent.id && parent.id !== 'draft') {
+      try {
+        const bRes = await fetch(`/api/admin/batches?productId=${encodeURIComponent(parent.id)}`);
+        if (bRes.ok) {
+          const bData = await bRes.json();
+          if (bData.success && Array.isArray(bData.batches) && bData.batches.length > 0) {
+            const latest = bData.batches[0];
+            if (latest.partyId) {
+              partyInvolved = true;
+              partyId = String(latest.partyId);
+              partyName = String(latest.partyName || '');
+              partyCostPrice = Number(latest.partyCostPrice || partyCostPrice || 0);
+            }
+          }
+        }
+      } catch {
+        // Ignore party batch lookup errors
+      }
+    }
+
+    const parentSku = String(parent.skuId ?? parent.sku_id ?? parent.sku ?? '').trim();
+
+    setVariantForm({
+      id: `var-${Date.now()}`,
+      productId: String(parent.id || 'draft'),
+      variantType: pieces <= 1 ? 'individual' : 'set_size',
+      size: cleanedSizes,
+      piecesPerSet: pieces,
+      pricePerPiece: pricePerPc,
+      totalSetPrice: totalSet,
+      availableSets: availSets,
+      totalStockPieces: totalStock,
+      availablePieces: totalStock,
+      weight: String(parent.weight ?? ''),
+      weightUnit: String(parent.weightUnit ?? parent.weight_unit ?? 'kg'),
+      gstRate: String(parent.gstRate ?? parent.gst_rate ?? '5%'),
+      skuId: parentSku || `SKU-${Date.now().toString().slice(-6)}`,
+      purchasePrice: Number(parent.purchasePrice ?? parent.purchase_price ?? 0) || 0,
+      hsnCode: String(parent.hsnCode ?? parent.hsn_code ?? '6204'),
+      colour: String(parent.colour || ''),
+      fabric: String(parent.fabric || ''),
+      work: String(parent.work || ''),
+      fitShape: String(parent.fitShape ?? parent.fit_shape ?? ''),
+      sleeveLength: String(parent.sleeveLength ?? parent.sleeve_length ?? ''),
+      length: String(parent.length || ''),
+      occasion: String(parent.occasion || ''),
+      customSpecifications: customSpecs,
+      youtubeUrl: String(parent.youtubeUrl ?? parent.youtube_url ?? ''),
+      facebookUrl: String(parent.facebookUrl ?? parent.facebook_url ?? ''),
+      instagramUrl: String(parent.instagramUrl ?? parent.instagram_url ?? ''),
+      deliveryType: (parent.deliveryType === 'low_margin' || parent.delivery_type === 'low_margin') ? 'low_margin' : 'standard',
+      deliveryChargeAmount: Number(parent.deliveryChargeAmount ?? parent.delivery_charge_amount ?? 0) || 0,
+      isNonReturnable: Boolean(parent.isNonReturnable ?? parent.is_non_returnable),
+      isNewArrival: Boolean(parent.isNewArrival ?? parent.is_new_arrival),
+      isBestSeller: Boolean(parent.isBestSeller ?? parent.is_best_seller),
+      isPremium: Boolean(parent.isPremium ?? parent.is_premium),
+      isGold: Boolean(parent.isGold ?? parent.is_gold),
+      tags: rawTags,
+      active: parent.active !== false,
+      partyInvolved,
+      partyId,
+      partyName,
+      partyCostPrice,
+    });
+  };
+
   // Fetch products list & categories
   useEffect(() => {
     async function loadProducts() {
@@ -351,6 +524,22 @@ function VariantPageContent() {
           if (Array.isArray(catData)) setCategoryList(catData);
         }
 
+        if (isDraftMode && !queryProductId) {
+          try {
+            const draftStr = sessionStorage.getItem('ar_draft_product');
+            if (draftStr) {
+              const draftParent = JSON.parse(draftStr) as ParentProduct;
+              setSelectedProduct({ ...draftParent, id: 'draft' });
+              setSelectedProductId('draft');
+              if (!queryVariantId) {
+                await applyParentProductDefaults({ ...draftParent, id: 'draft' });
+              }
+            }
+          } catch {
+            // Ignore sessionStorage parse error
+          }
+        }
+
         if (prodRes.ok) {
           const data = await prodRes.json();
           if (Array.isArray(data)) {
@@ -359,26 +548,13 @@ function VariantPageContent() {
               const matched = data.find((p: ParentProduct) => String(p.id) === String(queryProductId));
               if (matched) {
                 setSelectedProduct(matched);
-                setSelectedSubcategoryId(matched.subcategoryId || matched.subcategory_id || '');
-                // Pre-populate variant specs, size, and size chart from parent product!
-                const sc = matched.sizeChart || matched.size_chart;
-                if (sc && Array.isArray(sc.metrics) && Array.isArray(sc.rows)) {
-                  setSizeChartMetrics(sc.metrics);
-                  setSizeChartRows(sc.rows);
+                if (!queryVariantId) {
+                  await applyParentProductDefaults(matched);
+                } else {
+                  setSelectedSubcategoryId(matched.subcategoryId || matched.subcategory_id || '');
+                  setVariantBrand(String(matched.brand || ''));
+                  setVariantProductName(String(matched.name || ''));
                 }
-                setVariantForm((prev) => ({
-                  ...prev,
-                  size: (matched.size || '').split(',').map((x: string) => x.trim()).filter((x: string) => x && x.toLowerCase() !== 'free size').join(', ') || prev.size,
-                  hsnCode: matched.hsnCode || prev.hsnCode,
-                  weight: matched.weight || prev.weight,
-                  weightUnit: matched.weightUnit || prev.weightUnit,
-                  gstRate: matched.gstRate || prev.gstRate,
-                  fabric: matched.fabric || prev.fabric,
-                  pricePerPiece: matched.pricePerPiece || prev.pricePerPiece,
-                  totalSetPrice: matched.totalSetPrice || prev.totalSetPrice,
-                  deliveryType: (matched.delivery_type === 'low_margin' || matched.deliveryType === 'low_margin') ? 'low_margin' : 'standard',
-                  deliveryChargeAmount: Number(matched.delivery_charge_amount || matched.deliveryChargeAmount || 0),
-                }));
               }
             }
           }
@@ -388,7 +564,8 @@ function VariantPageContent() {
       }
     }
     loadProducts();
-  }, [queryProductId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryProductId, queryVariantId, isDraftMode]);
 
   // Fetch variants when product changes
   useEffect(() => {
@@ -878,7 +1055,16 @@ function VariantPageContent() {
         const existingDraftStr = sessionStorage.getItem('ar_draft_variants') || '[]';
         let draftList: VariantFormData[] = [];
         try { draftList = JSON.parse(existingDraftStr); } catch { draftList = []; }
-        draftList.push({ ...variantForm, id: `var-${Date.now()}` });
+        draftList.push({
+          ...variantForm,
+          id: `var-${Date.now()}`,
+          description: description || '',
+          images: uploadedImages,
+          sizeChart: {
+            metrics: sizeChartMetrics,
+            rows: sizeChartRows,
+          },
+        });
         sessionStorage.setItem('ar_draft_variants', JSON.stringify(draftList));
         toast.success('Variant added to product draft!', { title: 'Draft Variant Saved' });
         router.push('/admin/products');
@@ -1028,21 +1214,14 @@ function VariantPageContent() {
             {editingVariantId && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setEditingVariantId(null);
-                  setVariantForm((prev) => ({
-                    ...prev,
-                    id: `var-${Date.now()}`,
-                    skuId: `SKU-${Date.now().toString().slice(-6)}`,
-                    colour: '',
-                    pricePerPiece: 0,
-                    totalSetPrice: 0,
-                    totalStockPieces: 0,
-                    availablePieces: 0,
-                    availableSets: 0,
-                  }));
-                  setUploadedImages([]);
-                  toast.info('Switched to Add New Variant mode');
+                  if (selectedProduct) {
+                    await applyParentProductDefaults(selectedProduct);
+                  } else {
+                    setUploadedImages([]);
+                  }
+                  toast.info('Switched to Add New Variant mode (pre-filled from parent product, upload new images)');
                 }}
                 className="text-xs font-bold text-[#083028] bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl hover:bg-emerald-100 transition"
               >
@@ -1087,30 +1266,14 @@ function VariantPageContent() {
               ) : (
                 <select
                   value={selectedProductId}
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const pid = e.target.value;
                     setSelectedProductId(pid);
                     const found = products.find((p) => String(p.id) === String(pid));
                     setSelectedProduct(found || null);
                     if (found) {
-                      setSelectedSubcategoryId(found.subcategoryId || found.subcategory_id || '');
-                      const sc = found.sizeChart || found.size_chart;
-                      if (sc && Array.isArray(sc.metrics) && Array.isArray(sc.rows)) {
-                        setSizeChartMetrics(sc.metrics);
-                        setSizeChartRows(sc.rows);
-                      }
-                      setVariantForm((prev) => ({
-                        ...prev,
-                        productId: pid,
-                        size: found.size || prev.size,
-                        hsnCode: found.hsnCode || prev.hsnCode,
-                        weight: found.weight || prev.weight,
-                        weightUnit: found.weightUnit || prev.weightUnit,
-                        gstRate: found.gstRate || prev.gstRate,
-                        fabric: found.fabric || prev.fabric,
-                        pricePerPiece: found.pricePerPiece || prev.pricePerPiece,
-                        totalSetPrice: found.totalSetPrice || prev.totalSetPrice,
-                      }));
+                      setEditingVariantId(null);
+                      await applyParentProductDefaults(found);
                     }
                   }}
                   className={inputCls()}
@@ -1133,12 +1296,12 @@ function VariantPageContent() {
             </div>
 
             <div>
-              <FieldLabel>Subcategory</FieldLabel>
+              <FieldLabel>Subcategory / Brand Category</FieldLabel>
               {(() => {
                 const parentCat = categoryList.find(
-                  (c) => !c.parentId && (c.id === selectedProduct?.categoryId || c.name === selectedProduct?.category)
+                  (c) => !c.parentId && (c.id === selectedProduct?.categoryId || c.id === selectedProduct?.category_id || c.name === selectedProduct?.category)
                 );
-                const matchingSubs = parentCat
+                const level2Subs = parentCat
                   ? categoryList.filter((c) => c.parentId === parentCat.id)
                   : [];
 
@@ -1148,13 +1311,12 @@ function VariantPageContent() {
                     onChange={async (e) => {
                       const newSubId = e.target.value;
                       setSelectedSubcategoryId(newSubId);
-                      if (selectedProductId) {
+                      if (selectedProductId && selectedProductId !== 'draft') {
                         try {
-                          await fetch('/api/products', {
+                          await fetch(`/api/products?id=${encodeURIComponent(selectedProductId)}`, {
                             method: 'PATCH',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
-                              id: selectedProductId,
                               subcategoryId: newSubId || null,
                             }),
                           });
@@ -1166,13 +1328,21 @@ function VariantPageContent() {
                     className={inputCls('disabled:opacity-50')}
                   >
                     <option value="">
-                      {matchingSubs.length > 0 ? 'Select subcategory' : 'No subcategory under this parent'}
+                      {level2Subs.length > 0 ? 'Select subcategory' : 'No subcategory under this parent'}
                     </option>
-                    {matchingSubs.map((sub) => (
-                      <option key={sub.id} value={sub.id}>
-                        {sub.name}
-                      </option>
-                    ))}
+                    {level2Subs.map((sub) => {
+                      const level3Kids = categoryList.filter((c) => c.parentId === sub.id);
+                      return (
+                        <Fragment key={sub.id}>
+                          <option value={sub.id}>{sub.name}</option>
+                          {level3Kids.map((child) => (
+                            <option key={child.id} value={child.id}>
+                              ↳ {sub.name} → {child.name}
+                            </option>
+                          ))}
+                        </Fragment>
+                      );
+                    })}
                   </select>
                 );
               })()}
@@ -1182,17 +1352,33 @@ function VariantPageContent() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FieldLabel>Brand</FieldLabel>
-              <select className={inputCls()}>
-                <option value="">Select brand</option>
-                <option value="ar">AR Garments</option>
-              </select>
+              <input
+                type="text"
+                list="variant-brand-list"
+                value={variantBrand}
+                onChange={(e) => setVariantBrand(e.target.value)}
+                placeholder="Enter or select brand"
+                className={inputCls()}
+              />
+              <datalist id="variant-brand-list">
+                <option value="AR Garment" />
+                <option value="AR Garments" />
+                <option value="Amul" />
+                <option value="Macho" />
+                <option value="Kashvi Creations" />
+                <option value="Samyakk" />
+                <option value="Manyavar" />
+                <option value="Biba" />
+                <option value="FabIndia" />
+              </datalist>
             </div>
             <div>
               <FieldLabel><span className="text-red-500 mr-0.5">*</span> Product Name</FieldLabel>
               <input
                 type="text"
+                value={variantProductName}
+                onChange={(e) => setVariantProductName(e.target.value)}
                 placeholder="Enter product name"
-                defaultValue={selectedProduct?.name || ''}
                 className={inputCls()}
               />
             </div>

@@ -3,10 +3,12 @@ import { getServiceSupabase } from '@/lib/supabase';
 import { calculateCheckoutPricing, CheckoutPricingError } from '@/lib/checkoutPricing';
 import { isAdminRequest } from '@/lib/adminSession';
 import { getAuthenticatedUser } from '@/lib/requestAuth';
-import { resolveDispatchRouting, fetchLiveDeliveryZones } from '@/lib/deliveryPartners';
+import { resolveDispatchRouting } from '@/lib/deliveryPartners';
+import { fetchLiveDeliveryZones, fetchLiveDeliveryPartners } from '@/lib/zoneSync';
 import {
   Order,
   OrderItem,
+  ReturnItemSelection,
   ShippingAddress,
   OrderStatus,
   memoryOrders,
@@ -38,21 +40,61 @@ function mapDbOrder(row: Record<string, unknown>): Order {
     } catch {}
   }
 
-  let shippingAddr: ShippingAddress = {
-    fullName: '',
-    phone: '',
-    addressLine1: '',
-    city: '',
-    state: '',
-    pincode: '',
-  };
+  let rawShippingAddr: Record<string, unknown> = {};
   if (row.shipping_address && typeof row.shipping_address === 'object') {
-    shippingAddr = row.shipping_address as ShippingAddress;
+    rawShippingAddr = row.shipping_address as Record<string, unknown>;
   } else if (typeof row.shipping_address === 'string') {
     try {
-      shippingAddr = JSON.parse(row.shipping_address);
+      const parsedAddr = JSON.parse(row.shipping_address);
+      if (parsedAddr && typeof parsedAddr === 'object') {
+        rawShippingAddr = parsedAddr as Record<string, unknown>;
+      }
     } catch {}
   }
+
+  let parsedReturnMeta: Record<string, unknown> | null = null;
+  if (row.return_details && typeof row.return_details === 'object') {
+    parsedReturnMeta = row.return_details as Record<string, unknown>;
+  } else if (typeof row.return_details === 'string') {
+    try {
+      const p = JSON.parse(row.return_details);
+      if (p && typeof p === 'object') parsedReturnMeta = p as Record<string, unknown>;
+    } catch {}
+  } else if (rawShippingAddr._returnMeta && typeof rawShippingAddr._returnMeta === 'object') {
+    parsedReturnMeta = rawShippingAddr._returnMeta as Record<string, unknown>;
+  } else if (rawShippingAddr._cancelMeta && typeof rawShippingAddr._cancelMeta === 'object') {
+    parsedReturnMeta = rawShippingAddr._cancelMeta as Record<string, unknown>;
+  }
+
+  const {
+    _returnMeta: _ignoredReturnMeta,
+    _cancelMeta: _ignoredCancelMeta,
+    ...cleanAddr
+  } = rawShippingAddr;
+  const shippingAddr: ShippingAddress = {
+    fullName: String(cleanAddr.fullName || ''),
+    phone: String(cleanAddr.phone || ''),
+    addressLine1: String(cleanAddr.addressLine1 || ''),
+    ...(cleanAddr.addressLine2 ? { addressLine2: String(cleanAddr.addressLine2) } : {}),
+    city: String(cleanAddr.city || ''),
+    state: String(cleanAddr.state || ''),
+    pincode: String(cleanAddr.pincode || ''),
+    ...(cleanAddr.gstCompanyName ? { gstCompanyName: String(cleanAddr.gstCompanyName) } : {}),
+    ...(cleanAddr.gstin ? { gstin: String(cleanAddr.gstin) } : {}),
+  };
+
+  const returnImages = Array.isArray(parsedReturnMeta?.images)
+    ? (parsedReturnMeta.images as unknown[]).map((u) => String(u)).filter(Boolean)
+    : undefined;
+  const returnComments = parsedReturnMeta?.comments
+    ? String(parsedReturnMeta.comments)
+    : undefined;
+  const returnItems = Array.isArray(parsedReturnMeta?.items)
+    ? (parsedReturnMeta.items as ReturnItemSelection[])
+    : undefined;
+  const resolvedReturnReason = parsedReturnMeta?.reason
+    ? String(parsedReturnMeta.reason)
+    : optionalString(row.return_reason);
 
   const rawName = row.user_name ? String(row.user_name).trim() : '';
   const resolvedUserName =
@@ -92,7 +134,10 @@ function mapDbOrder(row: Record<string, unknown>): Order {
         ? row.cancelled_by
         : undefined,
     returnStatus: (row.return_status as Order['returnStatus']) || 'none',
-    returnReason: optionalString(row.return_reason),
+    returnReason: resolvedReturnReason,
+    ...(returnComments ? { returnComments } : {}),
+    ...(returnImages && returnImages.length > 0 ? { returnImages } : {}),
+    ...(returnItems && returnItems.length > 0 ? { returnItems } : {}),
     returnRequestedAt: optionalString(row.return_requested_at),
     refundStatus:
       row.refund_status === 'pending' ||
@@ -305,9 +350,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Automatic Dispatch Routing based on shipping pincode with live database zones
-    const liveZones = await fetchLiveDeliveryZones();
-    const routing = resolveDispatchRouting(address.pincode || '', liveZones);
+    // Automatic Dispatch Routing based on shipping pincode with live database zones & partners
+    const [liveZones, livePartners] = await Promise.all([
+      fetchLiveDeliveryZones(),
+      fetchLiveDeliveryPartners(),
+    ]);
+    const routing = resolveDispatchRouting(address.pincode || '', liveZones, livePartners);
 
     if (routing.isClosed === true) {
       return NextResponse.json(
@@ -793,6 +841,12 @@ export async function PATCH(request: NextRequest) {
                   updatePayload.total_stock_pieces = (Number(prodData.total_stock_pieces) || 0) + qty;
                 }
                 await supabase.from('products').update(updatePayload).eq('id', pId);
+                if (newStock > 0) {
+                  try {
+                    const { triggerRestockNotifications } = await import('@/lib/stockNotifications');
+                    await triggerRestockNotifications({ productId: String(pId), newStock });
+                  } catch {}
+                }
               }
             } catch {}
 

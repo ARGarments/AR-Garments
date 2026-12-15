@@ -5,6 +5,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { CartProvider } from "@/context/CartContext";
 import { ToastProvider } from "@/context/ToastContext";
 import { WishlistProvider } from "@/context/WishlistContext";
+import { StockNotificationProvider } from "@/context/StockNotificationContext";
 import BottomWidgetsNav from "@/components/BottomWidgetsNav";
 import { ShippingSettingsProvider } from "@/context/ShippingSettingsContext";
 import { ZonePriceRulesProvider } from "@/context/ZonePriceRulesContext";
@@ -36,10 +37,12 @@ export default function RootLayout({
               <ZonePriceRulesProvider>
                 <CartProvider>
                   <WishlistProvider>
-                    {children}
-                    <VisitorTracker />
-                    <BottomWidgetsNav />
-                    <MotionEnhancer />
+                    <StockNotificationProvider>
+                      {children}
+                      <VisitorTracker />
+                      <BottomWidgetsNav />
+                      <MotionEnhancer />
+                    </StockNotificationProvider>
                   </WishlistProvider>
                 </CartProvider>
               </ZonePriceRulesProvider>

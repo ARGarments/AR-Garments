@@ -1,6 +1,7 @@
 -- ==============================================================================
--- REAL-TIME WEBSITE VISITOR TRACKING TABLE
--- Stores anonymous visitor hits to track real-time website traffic for Admin Dashboard
+-- REAL-TIME WEBSITE VISITOR TRACKING TABLE (MONTHLY ANALYTICS READY)
+-- Stores anonymous visitor hits to track monthly & 6-month historical traffic
+-- Previous months are always preserved in DB for month-over-month comparisons.
 -- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS public.website_visits (
@@ -13,7 +14,7 @@ CREATE TABLE IF NOT EXISTS public.website_visits (
   visited_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Fast lookup indices
+-- Fast lookup indices for monthly range & visitor uniqueness queries
 CREATE INDEX IF NOT EXISTS idx_website_visits_visitor_id ON public.website_visits(visitor_id);
 CREATE INDEX IF NOT EXISTS idx_website_visits_visited_at ON public.website_visits(visited_at DESC);
 
@@ -28,22 +29,29 @@ DROP POLICY IF EXISTS "Public select website_visits" ON public.website_visits;
 CREATE POLICY "Public select website_visits" ON public.website_visits
   FOR SELECT USING (true);
 
--- Fast aggregated stats RPC (avoids PostgREST 1,000-row cap at scale)
-CREATE OR REPLACE FUNCTION public.get_website_visitor_stats(p_today_start TIMESTAMPTZ)
+-- Monthly summary RPC (current month + previous months comparison in IST timezone)
+CREATE OR REPLACE FUNCTION public.get_website_visitor_monthly_summary(
+  p_months_back INT DEFAULT 6,
+  p_tz TEXT DEFAULT 'Asia/Kolkata'
+)
 RETURNS TABLE (
-  total_visits BIGINT,
+  month_key TEXT,
   unique_visitors BIGINT,
-  today_visits BIGINT,
-  today_unique_visitors BIGINT
+  total_visits BIGINT
 )
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 AS $$
   SELECT
-    COUNT(*)::BIGINT AS total_visits,
+    TO_CHAR(visited_at AT TIME ZONE p_tz, 'YYYY-MM') AS month_key,
     COUNT(DISTINCT NULLIF(visitor_id, ''))::BIGINT AS unique_visitors,
-    COUNT(*) FILTER (WHERE visited_at >= p_today_start)::BIGINT AS today_visits,
-    COUNT(DISTINCT NULLIF(visitor_id, '')) FILTER (WHERE visited_at >= p_today_start)::BIGINT AS today_unique_visitors
-  FROM public.website_visits;
+    COUNT(*)::BIGINT AS total_visits
+  FROM public.website_visits
+  WHERE visited_at >= (
+    DATE_TRUNC('month', (NOW() AT TIME ZONE p_tz))
+    - (p_months_back || ' months')::INTERVAL
+  ) AT TIME ZONE p_tz
+  GROUP BY 1
+  ORDER BY 1 ASC;
 $$;

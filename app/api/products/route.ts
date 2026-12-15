@@ -61,13 +61,31 @@ async function resolveCategoryAssignment(
         .select('id, parent_id')
         .eq('id', subcategoryId)
         .single();
-      if (subcategory && subcategory.parent_id === category.id) {
-        return {
-          categoryId: String(category.id),
-          categoryName: String(category.name),
-          subcategoryId,
-          hierarchyAvailable: true,
-        };
+      if (subcategory) {
+        if (subcategory.parent_id === category.id) {
+          return {
+            categoryId: String(category.id),
+            categoryName: String(category.name),
+            subcategoryId,
+            hierarchyAvailable: true,
+          };
+        }
+        // Check 3rd-level category (child of a subcategory under this parent category)
+        if (subcategory.parent_id) {
+          const { data: midParent } = await supabase
+            .from('categories')
+            .select('id, parent_id')
+            .eq('id', subcategory.parent_id)
+            .single();
+          if (midParent && midParent.parent_id === category.id) {
+            return {
+              categoryId: String(category.id),
+              categoryName: String(category.name),
+              subcategoryId,
+              hierarchyAvailable: true,
+            };
+          }
+        }
       }
     }
 
@@ -102,7 +120,7 @@ export async function GET(request: Request) {
   const supabase = getAdminClient();
   const isCardView = (isNewArrival === 'true' || isBestSeller === 'true') && !searchParams.get('full');
   const selectColumns = isCardView
-    ? 'id, name, price, numeric_price, category, category_id, subcategory_id, image, active, is_new_arrival, is_best_seller, sort_order, delivery_type, delivery_charge_amount'
+    ? 'id, name, price, numeric_price, category, category_id, subcategory_id, image, stock, active, is_new_arrival, is_best_seller, sort_order, delivery_type, delivery_charge_amount'
     : '*';
 
   let query = supabase.from('products').select(selectColumns).order('sort_order');
@@ -125,8 +143,44 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json(data || [], {
-    headers: isCardView ? PUBLIC_CACHE_HEADERS : NO_STORE_HEADERS,
+  const rows = Array.isArray(data) ? (data as unknown as Record<string, unknown>[]) : [];
+  const productIds = rows.map((p) => String(p.id || '')).filter(Boolean);
+
+  // Check active variants stock so products with in-stock variants are never falsely marked Sold Out
+  const variantStockByProduct = new Map<string, number>();
+  if (productIds.length > 0) {
+    try {
+      const { data: variantsData } = await supabase
+        .from('product_variants')
+        .select('product_id, variant_type, available_sets, available_pieces, total_stock_pieces, active')
+        .in('product_id', productIds);
+
+      for (const v of variantsData || []) {
+        if (v.active === false) continue;
+        const pid = String(v.product_id || '');
+        const vQty =
+          v.variant_type === 'individual'
+            ? Number(v.available_pieces ?? v.total_stock_pieces ?? 0)
+            : Number(v.available_sets ?? v.total_stock_pieces ?? 0);
+        if (vQty > 0) {
+          variantStockByProduct.set(pid, (variantStockByProduct.get(pid) || 0) + vQty);
+        }
+      }
+    } catch {}
+  }
+
+  const enriched = rows.map((p) => {
+    const pid = String(p.id || '');
+    const mainStock = Number(p.stock ?? 0);
+    const variantStock = variantStockByProduct.get(pid) || 0;
+    return {
+      ...p,
+      effective_stock: Math.max(mainStock, variantStock),
+    };
+  });
+
+  return NextResponse.json(enriched, {
+    headers: NO_STORE_HEADERS,
   });
 }
 
@@ -436,6 +490,22 @@ export async function PATCH(request: Request) {
     }
   } catch (batchErr) {
     console.warn('Could not auto-create party batch on product update:', batchErr);
+  }
+
+  // Auto-notify waiting customers if stock is now > 0
+  try {
+    const updatedStock = Number(data?.stock ?? patch.stock ?? 0);
+    if (updatedStock > 0) {
+      const { triggerRestockNotifications } = await import('@/lib/stockNotifications');
+      await triggerRestockNotifications({
+        productId: String(data.id),
+        newStock: updatedStock,
+        productName: String(data.name || ''),
+        productImage: String(data.image || ''),
+      });
+    }
+  } catch (notifErr) {
+    console.warn('Could not trigger restock notifications on product update:', notifErr);
   }
 
   revalidatePath('/');

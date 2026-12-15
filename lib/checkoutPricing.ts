@@ -11,10 +11,10 @@ import {
 } from '@/lib/zonePriceMarkup';
 import {
   ZoneShippingSetting,
-  DEFAULT_ZONE_SETTINGS,
   calculateZoneDelivery,
   resolveZoneByPincode,
 } from '@/lib/zoneShipping';
+import { getMergedShippingSettings } from '@/lib/zoneSync';
 
 interface CheckoutItemInput {
   id: string;
@@ -240,92 +240,7 @@ async function getZonePriceRules(): Promise<ZonePriceRule[]> {
 }
 
 async function getZoneShippingSettings(): Promise<ZoneShippingSetting[]> {
-  try {
-    const supabase = getServiceSupabase();
-    const { data, error } = await supabase
-      .from('zone_shipping_settings')
-      .select('*')
-      .order('sort_order', { ascending: true });
-
-    if (!error && data && data.length > 0) {
-      const mapped = data.map((row: Record<string, unknown>) => ({
-        id: String(row.id),
-        zoneName: String(row.zone_name || ''),
-        zoneNameHi: String(row.zone_name_hi || ''),
-        isActive: Boolean(row.is_active),
-        isFreeDeliveryEnabled: row.is_free_delivery_enabled !== undefined ? Boolean(row.is_free_delivery_enabled) : true,
-        freeDeliveryThreshold: Number(row.free_delivery_threshold) || 0,
-        isDeliveryFeeEnabled: row.is_delivery_fee_enabled !== undefined ? Boolean(row.is_delivery_fee_enabled) : true,
-        standardDeliveryFee: Number(row.standard_delivery_fee) || 0,
-        allowCod: row.allow_cod !== undefined ? Boolean(row.allow_cod) : true,
-        isOnlineDiscountEnabled: row.is_online_discount_enabled !== undefined ? Boolean(row.is_online_discount_enabled) : true,
-        onlinePaymentDiscount: Number(row.online_payment_discount) || 0,
-        isReturnEnabled: row.is_return_enabled !== undefined ? Boolean(row.is_return_enabled) : true,
-        returnWindowDays: Number(row.return_window_days) || 0,
-        isExtraChargeEnabled: row.is_extra_charge_enabled !== undefined ? Boolean(row.is_extra_charge_enabled) : false,
-        extraChargeAmount: Number(row.extra_charge_amount) || 0,
-        customPincodes: Array.isArray(row.custom_pincodes) ? (row.custom_pincodes as string[]) : [],
-        sortOrder: Number(row.sort_order) || 0,
-        updatedAt: row.updated_at ? String(row.updated_at) : null,
-      }));
-
-      // Cross-sync toggles & onlinePaymentDiscount from local file if DB had 0 or not yet migrated
-      try {
-        const fs = await import('fs');
-        const path = await import('path');
-        const filePath = path.join(process.cwd(), 'data', 'zone_shipping_settings.json');
-        if (fs.existsSync(filePath)) {
-          const fileData = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-          if (Array.isArray(fileData)) {
-            for (const item of fileData) {
-              const m = mapped.find((x) => x.id === item.id);
-              if (m) {
-                if (item.isActive !== undefined) m.isActive = Boolean(item.isActive);
-                if (item.isFreeDeliveryEnabled !== undefined) m.isFreeDeliveryEnabled = Boolean(item.isFreeDeliveryEnabled);
-                if (item.isDeliveryFeeEnabled !== undefined) m.isDeliveryFeeEnabled = Boolean(item.isDeliveryFeeEnabled);
-                if (item.allowCod !== undefined) m.allowCod = Boolean(item.allowCod);
-                if (item.isOnlineDiscountEnabled !== undefined) m.isOnlineDiscountEnabled = Boolean(item.isOnlineDiscountEnabled);
-                if (item.onlinePaymentDiscount !== undefined && !m.onlinePaymentDiscount) {
-                  m.onlinePaymentDiscount = Number(item.onlinePaymentDiscount) || 0;
-                }
-                if (item.isReturnEnabled !== undefined) m.isReturnEnabled = Boolean(item.isReturnEnabled);
-                if (item.returnWindowDays !== undefined) m.returnWindowDays = Number(item.returnWindowDays) || 0;
-                if (item.isExtraChargeEnabled !== undefined) m.isExtraChargeEnabled = Boolean(item.isExtraChargeEnabled);
-                if (item.extraChargeAmount !== undefined) m.extraChargeAmount = Number(item.extraChargeAmount) || 0;
-              }
-            }
-          }
-        }
-      } catch {}
-
-      // Cross-sync with delivery_zones table so ON/OFF toggled by admin is 100% honored
-      try {
-        const { data: dZones } = await supabase.from('delivery_zones').select('zone_key, name, is_active');
-        if (dZones && dZones.length > 0) {
-          for (const dz of dZones) {
-            const k = (dz.zone_key || '').toLowerCase();
-            const n = (dz.name || '').toLowerCase();
-            let targetId: string | null = null;
-            if (k.includes('city') || k.includes('nagar') || n.includes('city')) targetId = 'zone_nagar_nigam';
-            else if (k.includes('rural') || k.includes('dehat') || n.includes('rural') || n.includes('dehat')) targetId = 'zone_dehat';
-            else if (k.includes('pan') || n.includes('pan') || n.includes('outside')) targetId = 'zone_pan_india';
-
-            if (targetId) {
-              const z = mapped.find((m) => m.id === targetId);
-              if (z) {
-                z.isActive = Boolean(dz.is_active);
-              }
-            }
-          }
-        }
-      } catch {}
-
-      return mapped;
-    }
-  } catch {
-    // Fallback to defaults
-  }
-  return DEFAULT_ZONE_SETTINGS;
+  return getMergedShippingSettings();
 }
 
 async function getCoupon(code: string): Promise<CouponRow> {

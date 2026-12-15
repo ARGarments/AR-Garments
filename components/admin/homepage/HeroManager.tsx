@@ -6,7 +6,7 @@ import {
   ChevronUp, ChevronDown, Upload, ImageIcon, Loader2, GripVertical,
 } from 'lucide-react';
 import { HeroSlide } from '@/lib/adminData';
-import { uploadImageToImageKit } from '@/lib/imagekit';
+import { clearClientRequestCache } from '@/lib/clientRequest';
 import Image from 'next/image';
 
 const emptySlide = (): Partial<HeroSlide> => ({
@@ -39,7 +39,7 @@ export default function HeroManager() {
   const loadSlides = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/hero-slides');
+      const res = await fetch('/api/hero-slides', { cache: 'no-store' });
       if (!res.ok) throw new Error();
       const data: Record<string, unknown>[] = await res.json();
       const mapped: HeroSlide[] = data.map((d) => ({
@@ -68,21 +68,41 @@ export default function HeroManager() {
     setTimeout(() => setSavedMsg(''), 2500);
   };
 
-  // ─── ImageKit Upload ───────────────────────────────────────────────────────
+  // ─── ImageKit Upload (via /api/upload) ─────────────────────────────────────
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !editing) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Please select a valid image file (PNG, JPG, WEBP).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setUploadError('Image size exceeds 10MB limit.');
+      return;
+    }
     setIsUploading(true);
     setUploadError('');
     try {
-      const res = await uploadImageToImageKit(file, file.name, '/hero-slides');
-      setEditing((prev) => ({ ...prev, image: res.url }));
-    } catch {
-      const previewUrl = URL.createObjectURL(file);
-      setEditing((prev) => ({ ...prev, image: previewUrl }));
-      setUploadError('Local preview only — ImageKit upload failed. Check your API keys.');
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('folder', '/hero-slides');
+      fd.append('fileName', `hero_${Date.now()}`);
+      const res = await fetch('/api/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || 'ImageKit upload failed');
+      }
+      setEditing((prev) => ({ ...prev, image: data.url }));
+      flash('✓ Image uploaded to ImageKit!');
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error
+          ? `ImageKit upload failed: ${err.message}`
+          : 'ImageKit upload failed. Please try again.'
+      );
     } finally {
       setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -108,9 +128,20 @@ export default function HeroManager() {
 
   // ─── Save slide to Supabase ────────────────────────────────────────────────
   const saveSlide = async () => {
-    if (!editing || !editing.title || !editing.subtitle) return;
+    if (!editing) return;
+    if (!editing.title && !editing.image) {
+      setSaveError('Please add a slide title or upload an image.');
+      return;
+    }
+    if (editing.image?.startsWith('blob:')) {
+      setSaveError('Temporary preview URL cannot be saved. Please re-upload the image to ImageKit.');
+      return;
+    }
     setSaving(true);
     setSaveError('');
+
+    const payloadTitle = (editing.title || 'New Collection').trim();
+    const payloadSubtitle = (editing.subtitle || '').trim();
 
     try {
       let res: Response;
@@ -122,10 +153,10 @@ export default function HeroManager() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id: `slide-${Date.now()}`,
-            title: editing.title,
-            subtitle: editing.subtitle,
-            buttonText: editing.buttonText,
-            buttonLink: editing.buttonLink,
+            title: payloadTitle,
+            subtitle: payloadSubtitle,
+            buttonText: editing.buttonText || 'Shop Now',
+            buttonLink: editing.buttonLink || '/category',
             image: editing.image,
             label: editing.label,
             active: editing.active ?? true,
@@ -138,10 +169,10 @@ export default function HeroManager() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: editing.title,
-            subtitle: editing.subtitle,
-            buttonText: editing.buttonText,
-            buttonLink: editing.buttonLink,
+            title: payloadTitle,
+            subtitle: payloadSubtitle,
+            buttonText: editing.buttonText || 'Shop Now',
+            buttonLink: editing.buttonLink || '/category',
             image: editing.image,
             label: editing.label,
             active: editing.active,
@@ -154,6 +185,7 @@ export default function HeroManager() {
         throw new Error(err.error || 'Save failed');
       }
 
+      clearClientRequestCache('/api/hero-slides');
       setEditing(null);
       setIsAdding(false);
       await loadSlides();
@@ -174,6 +206,7 @@ export default function HeroManager() {
         body: JSON.stringify({ active: !slide.active }),
       });
       if (!res.ok) throw new Error();
+      clearClientRequestCache('/api/hero-slides');
       setSlides((prev) =>
         prev.map((s) => (s.id === slide.id ? { ...s, active: !s.active } : s))
       );
@@ -188,6 +221,7 @@ export default function HeroManager() {
     try {
       const res = await fetch(`/api/hero-slides?id=${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error();
+      clearClientRequestCache('/api/hero-slides');
       await loadSlides();
       flash('✓ Slide deleted.');
     } catch {
@@ -219,6 +253,7 @@ export default function HeroManager() {
         body: JSON.stringify({ order: reordered[swapIdx].order }),
       }),
     ]);
+    clearClientRequestCache('/api/hero-slides');
   };
 
   return (
@@ -231,7 +266,7 @@ export default function HeroManager() {
             {loading ? 'Loading...' : `${slides.filter((s) => s.active).length} of ${slides.length} slides active`}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {savedMsg && (
             <span className="text-xs bg-green-100 text-green-700 px-3 py-1 rounded-full font-semibold">
               {savedMsg}
@@ -239,7 +274,7 @@ export default function HeroManager() {
           )}
           <button
             onClick={openAdd}
-            className="flex items-center gap-2 bg-[#083028] hover:bg-[#051e19] text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition-colors"
+            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-[#083028] hover:bg-[#051e19] text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition-colors"
           >
             <Plus size={16} /> Add Slide
           </button>
@@ -265,39 +300,47 @@ export default function HeroManager() {
           {slides.map((slide, idx) => (
             <div
               key={slide.id}
-              className={`flex items-center gap-4 p-4 rounded-xl border transition-all ${
+              className={`flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl border transition-all ${
                 slide.active ? 'bg-white border-gray-200' : 'bg-gray-50 border-gray-100 opacity-60'
               }`}
             >
-              {/* Order Controls */}
-              <div className="flex flex-col gap-1">
-                <button onClick={() => moveSlide(slide.id, 'up')} disabled={idx === 0} className="text-gray-400 hover:text-gray-600 disabled:opacity-20">
-                  <ChevronUp size={14} />
-                </button>
-                <GripVertical size={14} className="text-gray-300 mx-auto" />
-                <button onClick={() => moveSlide(slide.id, 'down')} disabled={idx === slides.length - 1} className="text-gray-400 hover:text-gray-600 disabled:opacity-20">
-                  <ChevronDown size={14} />
-                </button>
-              </div>
+              <div className="flex items-center gap-2.5 sm:gap-4 flex-1 min-w-0">
+                {/* Order Controls */}
+                <div className="flex flex-col gap-1 shrink-0">
+                  <button onClick={() => moveSlide(slide.id, 'up')} disabled={idx === 0} className="text-gray-400 hover:text-gray-600 disabled:opacity-20">
+                    <ChevronUp size={14} />
+                  </button>
+                  <GripVertical size={14} className="text-gray-300 mx-auto" />
+                  <button onClick={() => moveSlide(slide.id, 'down')} disabled={idx === slides.length - 1} className="text-gray-400 hover:text-gray-600 disabled:opacity-20">
+                    <ChevronDown size={14} />
+                  </button>
+                </div>
 
-              <span className="text-xs font-bold text-gray-300 w-5 text-center">{idx + 1}</span>
+                <span className="hidden sm:inline-block text-xs font-bold text-gray-300 w-5 text-center shrink-0">{idx + 1}</span>
 
-              {/* Thumbnail */}
-              <div className="w-20 h-14 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0 relative">
-                <Image src={slide.image} alt={slide.title} fill className="object-cover object-top" sizes="80px" />
-              </div>
+                {/* Thumbnail */}
+                <div className="w-16 h-12 sm:w-20 sm:h-14 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0 relative">
+                  <Image
+                    src={slide.image && !slide.image.startsWith('blob:') ? slide.image : '/home-images/hero-image1.jpg'}
+                    alt={slide.title || 'Hero slide'}
+                    fill
+                    className="object-cover object-top"
+                    sizes="80px"
+                  />
+                </div>
 
-              {/* Info */}
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-gray-900 text-sm truncate">{slide.title.replace('\n', ' ')}</p>
-                <p className="text-xs text-gray-400 truncate mt-0.5">{slide.subtitle}</p>
-                <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded mt-1 inline-block">
-                  {slide.buttonText}
-                </span>
+                {/* Info */}
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-gray-900 text-sm truncate">{slide.title.replace('\n', ' ')}</p>
+                  <p className="text-xs text-gray-400 truncate mt-0.5">{slide.subtitle}</p>
+                  <span className="text-[11px] sm:text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded mt-1 inline-block max-w-full truncate">
+                    {slide.buttonText}
+                  </span>
+                </div>
               </div>
 
               {/* Actions */}
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 sm:pt-0 sm:border-t-0 flex-shrink-0">
                 <button
                   onClick={() => toggleActive(slide)}
                   title={slide.active ? 'Deactivate' : 'Activate'}
@@ -333,7 +376,7 @@ export default function HeroManager() {
 
       {/* Add / Edit Form */}
       {editing && (
-        <div ref={formRef} className="bg-gray-50 border border-gray-200 rounded-2xl p-6 mt-6">
+        <div ref={formRef} className="bg-gray-50 border border-gray-200 rounded-2xl p-4 sm:p-6 mt-6">
           <div className="flex items-center justify-between mb-5">
             <h3 className="font-bold text-gray-900">{isAdding ? 'Add New Slide' : 'Edit Slide'}</h3>
             <button onClick={cancelEdit}><X size={20} className="text-gray-400 hover:text-gray-600" /></button>
@@ -421,12 +464,12 @@ export default function HeroManager() {
               {/* Upload Zone */}
               <div className="border-2 border-dashed border-gray-200 rounded-xl p-4 hover:border-[#083028] transition-colors">
                 {editing.image ? (
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
                     <div className="relative w-24 h-14 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0 border border-gray-200">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={editing.image} alt="preview" className="w-full h-full object-cover object-top" />
                     </div>
-                    <div className="flex-1 min-w-0">
+                    <div className="flex-1 min-w-0 w-full">
                       <p className="text-xs text-gray-500 font-medium truncate">{editing.image}</p>
                       <button
                         type="button"
@@ -493,10 +536,10 @@ export default function HeroManager() {
           </div>
 
           {/* Save / Cancel */}
-          <div className="flex items-center gap-3 mt-6 pt-5 border-t border-gray-200">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mt-6 pt-5 border-t border-gray-200">
             <button
               onClick={saveSlide}
-              disabled={!editing.title || !editing.subtitle || saving || isUploading}
+              disabled={(!editing.title && !editing.image) || saving || isUploading}
               className="flex items-center gap-2 bg-[#083028] hover:bg-[#051e19] disabled:opacity-50 text-white font-semibold px-6 py-2.5 rounded-xl text-sm transition-colors"
             >
               {saving

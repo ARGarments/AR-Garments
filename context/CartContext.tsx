@@ -25,6 +25,9 @@ export interface CartItem {
   deliveryChargeAmount?: number;
   isNonReturnable?: boolean;
   stock?: number;
+  size?: string;
+  weight?: number | string;
+  weightUnit?: string;
   // Computed zone price info
   zonePrice?: ZonePriceResult;
   effectivePrice?: number;
@@ -47,6 +50,9 @@ interface CartContextType {
     deliveryChargeAmount?: number;
     isNonReturnable?: boolean;
     stock?: number;
+    size?: string;
+    weight?: number | string;
+    weightUnit?: string;
   }, quantity?: number) => void;
   removeFromCart: (productId: string | number) => void;
   updateQuantity: (productId: string | number, quantity: number) => void;
@@ -186,6 +192,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       deliveryChargeAmount?: number;
       isNonReturnable?: boolean;
       stock?: number;
+      size?: string;
+      weight?: number | string;
+      weightUnit?: string;
     },
     quantity = 1
   ) => {
@@ -205,6 +214,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         updated[existingIndex].quantity = currentStock > 0 ? Math.min(targetQty, currentStock) : targetQty;
         if (product.stock !== undefined) {
           updated[existingIndex].stock = product.stock;
+        }
+        if (product.size !== undefined) {
+          updated[existingIndex].size = product.size;
+        }
+        if (product.weight !== undefined) {
+          updated[existingIndex].weight = product.weight;
+        }
+        if (product.weightUnit !== undefined) {
+          updated[existingIndex].weightUnit = product.weightUnit;
         }
         return updated;
       } else {
@@ -226,6 +244,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             deliveryChargeAmount: product.deliveryChargeAmount ?? 0,
             isNonReturnable: Boolean(product.isNonReturnable),
             stock: product.stock,
+            size: product.size,
+            weight: product.weight,
+            weightUnit: product.weightUnit,
           },
         ];
       }

@@ -82,7 +82,7 @@ export default function NewArrivalsManager() {
             {loading ? 'Loading...' : `${products.filter((p) => p.active).length} active · ${products.length} total`}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {savedMsg && (
             <span className="text-xs bg-green-100 text-green-700 px-3 py-1 rounded-full font-semibold">{savedMsg}</span>
           )}
@@ -91,7 +91,7 @@ export default function NewArrivalsManager() {
           </button>
           <Link
             href="/admin/products"
-            className="flex items-center gap-1.5 text-xs font-bold text-[#083028] border border-[#083028] px-3 py-2 rounded-xl hover:bg-[#083028] hover:text-white transition-colors"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 text-xs font-bold text-[#083028] border border-[#083028] px-3 py-2 rounded-xl hover:bg-[#083028] hover:text-white transition-colors"
           >
             <ExternalLink size={13} /> Manage in Products
           </Link>
@@ -117,12 +117,12 @@ export default function NewArrivalsManager() {
           {products.map((product, idx) => (
             <div
               key={product.id}
-              className={`flex items-center gap-4 p-4 rounded-xl border transition-all ${
+              className={`flex items-center gap-2.5 sm:gap-4 p-3 sm:p-4 rounded-xl border transition-all ${
                 product.active ? 'bg-white border-gray-200' : 'bg-gray-50 border-gray-100 opacity-60'
               }`}
             >
-              <span className="text-xs font-bold text-gray-300 w-5 text-center">{idx + 1}</span>
-              <div className="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0 relative">
+              <span className="hidden sm:inline-block text-xs font-bold text-gray-300 w-5 text-center shrink-0">{idx + 1}</span>
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0 relative">
                 <Image src={product.image} alt={product.name} fill className="object-cover object-top" sizes="56px" />
               </div>
               <div className="flex-1 min-w-0">

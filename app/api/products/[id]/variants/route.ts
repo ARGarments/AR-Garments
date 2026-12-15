@@ -259,6 +259,24 @@ export async function PUT(
       console.warn('Could not record party batch on variant update:', batchErr);
     }
 
+    // Auto-notify waiting customers if variant stock is now > 0
+    try {
+      const vStock =
+        savedVariant.variant_type === 'individual'
+          ? Number(savedVariant.available_pieces ?? savedVariant.total_stock_pieces ?? 0)
+          : Number(savedVariant.available_sets ?? savedVariant.total_stock_pieces ?? 0);
+      if (vStock > 0) {
+        const { triggerRestockNotifications } = await import('@/lib/stockNotifications');
+        await triggerRestockNotifications({
+          productId: String(id),
+          variantId: String(savedVariant.id),
+          newStock: vStock,
+        });
+      }
+    } catch (notifErr) {
+      console.warn('Could not trigger restock notifications on variant update:', notifErr);
+    }
+
     return NextResponse.json(savedVariant);
   } catch (err) {
     console.error('Error in PUT /api/products/[id]/variants:', err);
@@ -377,6 +395,26 @@ export async function POST(
       }
     } catch (batchErr) {
       console.warn('Could not record party batch on variant insert:', batchErr);
+    }
+
+    // Auto-notify waiting customers if newly saved variants have stock > 0
+    try {
+      const { triggerRestockNotifications } = await import('@/lib/stockNotifications');
+      for (const saved of data || []) {
+        const vStock =
+          saved.variant_type === 'individual'
+            ? Number(saved.available_pieces ?? saved.total_stock_pieces ?? 0)
+            : Number(saved.available_sets ?? saved.total_stock_pieces ?? 0);
+        if (vStock > 0) {
+          await triggerRestockNotifications({
+            productId: String(id),
+            variantId: String(saved.id),
+            newStock: vStock,
+          });
+        }
+      }
+    } catch (notifErr) {
+      console.warn('Could not trigger restock notifications on variant insert:', notifErr);
     }
 
     return NextResponse.json(data || [], { status: 201 });

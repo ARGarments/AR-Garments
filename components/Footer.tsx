@@ -1,6 +1,12 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { Phone, Mail, MapPin } from 'lucide-react';
+import FooterNewsletterForm from '@/components/FooterNewsletterForm';
+import {
+  YouTubeGoldBadge,
+  FacebookGoldBadge,
+  InstagramGoldBadge,
+} from '@/components/SocialChannelsBar';
 
 export default function Footer() {
   return (
@@ -24,6 +30,7 @@ export default function Footer() {
             <p className="text-white/60 text-xs sm:text-sm mb-4 max-w-sm">
               Wholesale Garments for Men, Women &amp; Kids. Quality apparel at competitive wholesale rates, based in Prayagraj, Uttar Pradesh.
             </p>
+            <FooterNewsletterForm />
           </div>
 
           {/* Quick Links */}
@@ -63,11 +70,34 @@ export default function Footer() {
           {/* Follow Us & Contact */}
           <div>
             <h4 className="text-sm font-semibold mb-4 text-white uppercase tracking-wide">Follow Us</h4>
-            <div className="flex gap-2 mb-6">
-              <a href="#" className="w-8 h-8 bg-white/10 hover:bg-white/25 rounded-full flex items-center justify-center transition-colors text-xs font-bold">f</a>
-              <a href="#" className="w-8 h-8 bg-white/10 hover:bg-white/25 rounded-full flex items-center justify-center transition-colors text-xs">in</a>
-              <a href="#" className="w-8 h-8 bg-white/10 hover:bg-white/25 rounded-full flex items-center justify-center transition-colors text-xs">▶</a>
-              <a href="#" className="w-8 h-8 bg-white/10 hover:bg-white/25 rounded-full flex items-center justify-center transition-colors text-xs font-bold">P</a>
+            <div className="flex items-center gap-3 mb-6">
+              <a
+                href="https://youtube.com/@argarment_official?si=lTLuPwFemnqcMBHx"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group inline-flex items-center justify-center"
+                title="YouTube — Subscribe & Stay Updated"
+              >
+                <YouTubeGoldBadge sizeClass="w-10 h-10" />
+              </a>
+              <a
+                href="https://www.facebook.com/share/1ChbjmZUFF/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group inline-flex items-center justify-center"
+                title="Facebook — Follow Us"
+              >
+                <FacebookGoldBadge sizeClass="w-10 h-10" />
+              </a>
+              <a
+                href="https://www.instagram.com/argarment_official/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group inline-flex items-center justify-center"
+                title="Instagram — Join Our Community"
+              >
+                <InstagramGoldBadge sizeClass="w-10 h-10" />
+              </a>
             </div>
 
             <h4 className="text-sm font-semibold mb-3 text-white uppercase tracking-wide">Get In Touch</h4>

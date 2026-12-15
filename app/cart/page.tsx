@@ -28,11 +28,24 @@ import {
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { useCart } from '@/context/CartContext';
+import { getProductPath } from '@/lib/productSlug';
 import { useAuth } from '@/context/AuthContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { Coupon, Product, defaultUnifiedProducts } from '@/lib/adminData';
 import { useShippingSettings } from '@/context/ShippingSettingsContext';
 import { calculateZoneDelivery, DEFAULT_ZONE_SETTINGS } from '@/lib/zoneShipping';
+import {
+  FreeDeliveryTargetBanner,
+  GstInvoiceAccordion,
+  BillSummaryCard,
+  useCartProductMeta,
+  calculateCartWeightKg,
+  extractSizeFromItem,
+  loadStoredGstDetails,
+  saveStoredGstDetails,
+  WeightUnit,
+  StoredGstDetails,
+} from '@/components/checkout/CheckoutSummaryUI';
 
 export default function CartPage() {
   const router = useRouter();
@@ -136,61 +149,37 @@ export default function CartPage() {
 
   const pageSize = 4; // 4 items per page for clean desktop & mobile row layout
 
-  // Live stock map: productId or variantId -> stock count from DB
-  const [stockMap, setStockMap] = useState<Record<string, number>>({});
+  // Live product & variant metadata (stock, weight, size) from DB
+  const metaMap = useCartProductMeta(items);
+  const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
+  const [gstDetails, setGstDetails] = useState<StoredGstDetails>({
+    enabled: false,
+    companyName: '',
+    gstin: '',
+  });
+  const [gstErrors, setGstErrors] = useState<{ companyName?: string; gstin?: string }>({});
+
   useEffect(() => {
-    fetch('/api/products')
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data: Record<string, unknown>[]) => {
-        if (Array.isArray(data)) {
-          const map: Record<string, number> = {};
-          data.forEach((d) => {
-            if (d.id) map[String(d.id)] = typeof d.stock === 'number' ? d.stock : 0;
-          });
-          setStockMap((prev) => ({ ...prev, ...map }));
-        }
-      })
-      .catch(() => {});
+    setGstDetails(loadStoredGstDetails());
   }, []);
 
-  // Fetch variant stock for any cart items that may be variants
-  useEffect(() => {
-    if (!items || items.length === 0) return;
-    const checkedProdIds = new Set<string>();
-
-    items.forEach((item) => {
-      const parts = String(item.id).split('-');
-      // Check if item.id has format prod-xxx-var-yyy or contains '-'
-      let prodId = parts[0];
-      if (parts.length >= 2 && parts[0] === 'prod') {
-        prodId = `${parts[0]}-${parts[1]}`;
-      }
-
-      if (!checkedProdIds.has(prodId)) {
-        checkedProdIds.add(prodId);
-        fetch(`/api/products/${prodId}/variants`)
-          .then((res) => (res.ok ? res.json() : []))
-          .then((variants: Record<string, unknown>[]) => {
-            if (Array.isArray(variants) && variants.length > 0) {
-              setStockMap((prev) => {
-                const next = { ...prev };
-                variants.forEach((v) => {
-                  const vStock = Number(
-                    v.available_sets !== undefined && v.available_sets !== null
-                      ? v.available_sets
-                      : (v.total_stock_pieces ?? v.available_pieces ?? 0)
-                  );
-                  next[`${prodId}-${v.id}`] = vStock;
-                  next[String(v.id)] = vStock;
-                });
-                return next;
-              });
-            }
-          })
-          .catch(() => {});
-      }
+  const updateGstDetails = (patch: Partial<StoredGstDetails>) => {
+    setGstDetails((prev) => {
+      const next = { ...prev, ...patch };
+      saveStoredGstDetails(next);
+      return next;
     });
-  }, [items]);
+    if (patch.companyName !== undefined || patch.enabled === false) {
+      setGstErrors((prev) => ({ ...prev, companyName: undefined }));
+    }
+    if (patch.gstin !== undefined || patch.enabled === false) {
+      setGstErrors((prev) => ({ ...prev, gstin: undefined }));
+    }
+  };
+
+  const totalWeightKg = useMemo(() => {
+    return calculateCartWeightKg(items, metaMap);
+  }, [items, metaMap]);
 
   // Fetch available coupons
   useEffect(() => {
@@ -224,6 +213,9 @@ export default function CartPage() {
             isNewArrival: Boolean(d.is_new_arrival),
             isBestSeller: Boolean(d.is_best_seller),
             order: (d.sort_order as number) || 0,
+            weight: d.weight ? String(d.weight) : undefined,
+            weightUnit: d.weight_unit ? String(d.weight_unit) : 'kg',
+            size: d.size ? String(d.size) : undefined,
           }));
           const actives = mapped.filter((p) => p.active);
           setCatalogProducts(actives.length > 0 ? actives : defaultUnifiedProducts);
@@ -304,6 +296,19 @@ export default function CartPage() {
   };
 
   const handleCheckout = () => {
+    if (gstDetails.enabled) {
+      const nextErr: { companyName?: string; gstin?: string } = {};
+      if (!gstDetails.companyName.trim()) {
+        nextErr.companyName = 'Please enter Firm / Company Name.';
+      }
+      if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(gstDetails.gstin.trim())) {
+        nextErr.gstin = 'Enter a valid 15-character GSTIN (e.g. 09AAAAA0000A1Z5).';
+      }
+      if (nextErr.companyName || nextErr.gstin) {
+        setGstErrors(nextErr);
+        return;
+      }
+    }
     if (!user) {
       router.push('/login?redirect=/checkout');
       return;
@@ -314,6 +319,7 @@ export default function CartPage() {
   const handleAddCatalogItem = (product: Product) => {
     const numericPrice =
       product.numericPrice || parseInt(product.price.replace(/[^\d]/g, '') || '0', 10);
+    const parsedW = parseFloat(String(product.weight || '').replace(/[^0-9.]/g, '')) || undefined;
     addToCart(
       {
         id: product.id,
@@ -322,6 +328,9 @@ export default function CartPage() {
         numericPrice,
         image: product.image,
         category: product.category,
+        size: product.size,
+        weight: parsedW,
+        weightUnit: product.weightUnit,
       },
       1
     );
@@ -335,6 +344,7 @@ export default function CartPage() {
   const handleBuyNowCatalogItem = (product: Product) => {
     const numericPrice =
       product.numericPrice || parseInt(product.price.replace(/[^\d]/g, '') || '0', 10);
+    const parsedW = parseFloat(String(product.weight || '').replace(/[^0-9.]/g, '')) || undefined;
     addToCart(
       {
         id: product.id,
@@ -343,6 +353,9 @@ export default function CartPage() {
         numericPrice,
         image: product.image,
         category: product.category,
+        size: product.size,
+        weight: parsedW,
+        weightUnit: product.weightUnit,
       },
       1
     );
@@ -405,204 +418,125 @@ export default function CartPage() {
             </Link>
           </div>
         ) : (
-          /* Main 2-Column Responsive Layout */
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-            {/* LEFT: Items List (8 cols on desktop) */}
-            <div className="lg:col-span-8 space-y-3 sm:space-y-4">
-              {/* Desktop Table Header */}
-              <div className="hidden md:grid grid-cols-12 gap-4 bg-white px-5 py-3 rounded-xl text-xs font-bold text-gray-500 uppercase tracking-wider border border-gray-200/80 shadow-xs">
-                <span className="col-span-6">Product Details</span>
-                <span className="col-span-2 text-center">Price</span>
-                <span className="col-span-2 text-center">Quantity</span>
-                <span className="col-span-2 text-right">Subtotal</span>
-              </div>
+          /* Unified Responsive Layout (same visual structure across mobile, tablet & desktop) */
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+            {/* LEFT: Target Banner & Items List (7 cols on desktop) */}
+            <div className="lg:col-span-7 space-y-3 sm:space-y-4">
+              {/* Green Free Delivery Target Card */}
+              <FreeDeliveryTargetBanner
+                eligibleAmount={standardSubtotal}
+                targetAmount={cartActiveZone.zone.freeDeliveryThreshold}
+                isActive={cartActiveZone.zone.isActive}
+                isFreeDeliveryEnabled={cartActiveZone.zone.isFreeDeliveryEnabled !== false}
+              />
 
-              {/* Items Card List */}
-              {items.map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-gray-200/80 shadow-xs hover:shadow-sm transition-shadow"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-                    {/* Image & Title */}
-                    <div className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
+              {/* Cart Item Cards (Unified across Mobile, Tablet & Desktop) */}
+              {items.map((item) => {
+                const maxStock = metaMap[item.id]?.stock ?? item.stock ?? 999;
+                const unitPrice = item.effectivePrice ?? item.numericPrice;
+                const originalPrice = item.originalNumericPrice || item.numericPrice;
+                const hasZoneDiff = item.zonePrice?.hasRule && unitPrice !== originalPrice;
+                const sizeLabel = extractSizeFromItem(item, metaMap);
+
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl border border-gray-200/90 bg-white p-3.5 sm:p-4 shadow-2xs transition-shadow hover:shadow-sm"
+                  >
+                    <div className="flex items-start gap-3 sm:gap-4">
+                      {/* Thumbnail */}
                       <Link
-                        href={`/product/${item.id}`}
-                        className="relative w-20 h-24 sm:w-24 sm:h-28 rounded-lg sm:rounded-xl overflow-hidden bg-gray-100 flex-shrink-0"
+                        href={getProductPath({ id: item.id, name: item.name.split(' - ')[0] })}
+                        className="relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 overflow-hidden rounded-xl bg-gray-100 border border-gray-100"
                       >
                         <Image
                           src={item.image}
                           alt={item.name}
                           fill
-                          className="object-cover object-top hover:scale-105 transition-transform"
+                          className="object-cover object-top transition-transform hover:scale-105"
                         />
                       </Link>
 
+                      {/* Right Details */}
                       <div className="flex-1 min-w-0">
-                        <span className="text-[10px] sm:text-xs font-bold text-gray-400 uppercase tracking-wider block mb-0.5">
-                          {item.category || 'Ethnic Wear'}
-                        </span>
-                        <Link
-                          href={`/product/${item.id}`}
-                          className="text-xs sm:text-base font-bold text-gray-900 hover:text-[#083028] transition-colors line-clamp-2 leading-snug"
-                        >
-                          {item.name}
-                        </Link>
-                        {/* Mobile Price & Zone markup */}
-                        <div className="mt-1 sm:hidden">
-                          {item.zonePrice?.hasRule && item.effectivePrice !== (item.originalNumericPrice || item.numericPrice) ? (
-                            <div className="flex items-baseline gap-1 flex-wrap">
-                              <span className="text-xs sm:text-sm font-black text-[#083028]">
-                                ₹{(item.effectivePrice || item.numericPrice).toLocaleString('en-IN')}
-                              </span>
-                              <span className="text-[10px] text-gray-400 line-through">
-                                ₹{(item.originalNumericPrice || item.numericPrice).toLocaleString('en-IN')}
-                              </span>
-                              <span className={`inline-flex items-center gap-0.5 text-[8px] font-bold px-1 rounded ${
-                                (item.zonePrice.discountPercent ?? 0) > 0
-                                  ? 'bg-blue-100 text-blue-700'
-                                  : item.zonePrice.markupDirection === 'increase'
-                                  ? 'bg-amber-100 text-amber-700'
-                                  : 'bg-red-100 text-red-700'
-                              }`}>
-                                {(item.zonePrice.discountPercent ?? 0) > 0
-                                  ? `${item.zonePrice.discountPercent}% OFF`
-                                  : item.zonePrice.markupDirection === 'increase'
-                                  ? `+${item.zonePrice.markupPercent}% Zone Markup`
-                                  : `-${item.zonePrice.markupPercent}%`}
-                              </span>
-                            </div>
+                        <div className="flex items-start justify-between gap-2">
+                          <Link
+                            href={getProductPath({ id: item.id, name: item.name.split(' - ')[0] })}
+                            className="text-sm sm:text-base font-bold text-gray-950 hover:text-[#083028] transition-colors line-clamp-2 leading-snug"
+                          >
+                            {item.name}
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => removeFromCart(item.id)}
+                            className="shrink-0 rounded-lg p-1 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors"
+                            aria-label="Remove item"
+                            title="Remove item"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+
+                        {/* Price + Free Delivery / Transport Eligibility Pill */}
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          <span className="text-sm sm:text-base font-black text-gray-950">
+                            ₹{(unitPrice * item.quantity).toLocaleString('en-IN')}
+                          </span>
+                          {hasZoneDiff && (
+                            <span className="text-xs text-gray-400 line-through">
+                              ₹{(originalPrice * item.quantity).toLocaleString('en-IN')}
+                            </span>
+                          )}
+                          {item.deliveryType === 'low_margin' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-red-700">
+                              📦 + Transport (Excluded)
+                            </span>
                           ) : (
-                            <p className="text-xs sm:text-sm font-bold text-[#083028]">
-                              {item.price}
-                            </p>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                              ✓ Eligible for Free Delivery
+                            </span>
                           )}
                         </div>
-                        {/* Delivery type badge for low-margin items */}
-                        {item.deliveryType === 'low_margin' && (
-                          <span className="inline-flex items-center gap-1 mt-1 text-[9px] font-bold text-orange-700 bg-orange-50 border border-orange-200/70 px-1.5 py-0.5 rounded">
-                            📦 + {item.deliveryChargeAmount && item.deliveryChargeAmount > 0 ? `₹${item.deliveryChargeAmount} ` : ''}Delivery
+
+                        {/* Qty Steppers + Size */}
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs sm:text-sm font-medium text-gray-600">
+                              Qty: <strong className="font-bold text-gray-900">{item.quantity}</strong>
+                            </span>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                                disabled={item.quantity >= maxStock}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                aria-label="Increase quantity"
+                              >
+                                <Plus size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-200 transition-colors"
+                                aria-label="Decrease quantity"
+                              >
+                                <Minus size={13} />
+                              </button>
+                            </div>
+                          </div>
+
+                          <span className="text-xs sm:text-sm text-gray-600 font-medium">
+                            Size: <strong className="font-semibold text-gray-900">{sizeLabel}</strong>
                           </span>
-                        )}
-
-                        {/* Mobile Stepper & Remove */}
-                        <div className="flex items-center justify-between mt-3 sm:hidden pt-2 border-t border-gray-100">
-                          {/* Stepper */}
-                          <div className="flex items-center border border-gray-200 rounded-lg bg-gray-50">
-                            <button
-                              onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                              className="w-7 h-7 flex items-center justify-center text-gray-600 hover:bg-gray-200 rounded-l-lg transition-colors"
-                              aria-label="Decrease quantity"
-                            >
-                              <Minus size={13} />
-                            </button>
-                            <span className="w-8 text-center text-xs font-bold text-gray-900">
-                              {item.quantity}
-                            </span>
-                            <button
-                              onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                              disabled={item.quantity >= (stockMap[item.id] ?? item.stock ?? 999)}
-                              className="w-7 h-7 flex items-center justify-center text-gray-600 hover:bg-gray-200 rounded-r-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                              aria-label="Increase quantity"
-                            >
-                              <Plus size={13} />
-                            </button>
-                          </div>
-
-                          {/* Line total & remove */}
-                          <div className="flex items-center gap-3">
-                            <span className="text-xs font-extrabold text-gray-900">
-                              ₹{(((item.effectivePrice ?? item.numericPrice) * item.quantity)).toLocaleString('en-IN')}
-                            </span>
-                            <button
-                              onClick={() => removeFromCart(item.id)}
-                              className="text-gray-400 hover:text-red-500 p-1 transition-colors"
-                              aria-label="Remove item"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
                         </div>
                       </div>
                     </div>
-
-                    {/* Tablet & Desktop View Columns */}
-                    <div className="hidden sm:flex sm:items-center sm:justify-between gap-6 sm:w-1/2">
-                      {/* Unit Price with Zone Markup */}
-                      <div className="text-center w-28">
-                        {item.zonePrice?.hasRule && item.effectivePrice !== (item.originalNumericPrice || item.numericPrice) ? (
-                          <div className="flex flex-col items-center">
-                            <span className="text-sm font-black text-[#083028]">
-                              ₹{(item.effectivePrice || item.numericPrice).toLocaleString('en-IN')}
-                            </span>
-                            <span className="text-[10px] text-gray-400 line-through">
-                              ₹{(item.originalNumericPrice || item.numericPrice).toLocaleString('en-IN')}
-                            </span>
-                            <span className={`inline-flex items-center gap-0.5 text-[8px] font-bold px-1.5 py-0.5 rounded mt-0.5 ${
-                              (item.zonePrice.discountPercent ?? 0) > 0
-                                ? 'bg-blue-100 text-blue-700'
-                                : item.zonePrice.markupDirection === 'increase'
-                                ? 'bg-amber-100 text-amber-700'
-                                : 'bg-red-100 text-red-700'
-                            }`}>
-                              {(item.zonePrice.discountPercent ?? 0) > 0
-                                ? `${item.zonePrice.discountPercent}% OFF`
-                                : item.zonePrice.markupDirection === 'increase'
-                                ? `+${item.zonePrice.markupPercent}%`
-                                : `-${item.zonePrice.markupPercent}%`}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-sm font-semibold text-gray-700">
-                            {item.price}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Desktop Stepper */}
-                      <div className="flex items-center border border-gray-200 rounded-lg bg-gray-50 shadow-2xs">
-                        <button
-                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          className="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-200 rounded-l-lg transition-colors"
-                          aria-label="Decrease quantity"
-                        >
-                          <Minus size={14} />
-                        </button>
-                        <span className="w-9 text-center text-sm font-bold text-gray-900">
-                          {item.quantity}
-                        </span>
-                        <button
-                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          disabled={item.quantity >= (stockMap[item.id] ?? item.stock ?? 999)}
-                          className="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-200 rounded-r-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                          aria-label="Increase quantity"
-                        >
-                          <Plus size={14} />
-                        </button>
-                      </div>
-
-                      {/* Line Subtotal */}
-                      <div className="text-right w-24">
-                        <span className="text-base font-extrabold text-gray-900">
-                          ₹{(((item.effectivePrice ?? item.numericPrice) * item.quantity)).toLocaleString('en-IN')}
-                        </span>
-                      </div>
-
-                      {/* Remove Button */}
-                      <button
-                        onClick={() => removeFromCart(item.id)}
-                        className="text-gray-400 hover:text-red-600 hover:bg-red-50 p-2 rounded-lg transition-colors"
-                        title="Remove from bag"
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
               {/* Continue Shopping Link */}
-              <div className="pt-2">
+              <div className="pt-1">
                 <Link
                   href="/category"
                   className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#083028] hover:underline"
@@ -613,253 +547,148 @@ export default function CartPage() {
               </div>
             </div>
 
-            {/* RIGHT: Order Summary & Coupon (4 cols on desktop) */}
-            <div className="lg:col-span-4 space-y-4 sm:space-y-5 lg:sticky lg:top-24">
-              {/* Order Summary Card */}
-              <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 border border-gray-200/80 shadow-sm">
-                <h2 className="text-base sm:text-lg font-bold text-gray-900 mb-4 pb-3 border-b border-gray-100 flex items-center justify-between">
-                  <span>Order Summary</span>
-                  <ShieldCheck size={18} className="text-[#083028]" />
-                </h2>
-
-                {/* Subtotals breakdown */}
-                <div className="space-y-3 text-xs sm:text-sm">
-                  <div className="flex justify-between text-gray-600">
-                    <span>Bag Subtotal ({totalCount} items)</span>
-                    <span className="font-semibold text-gray-900">₹{subtotal.toLocaleString()}</span>
-                  </div>
-
-                  {discountAmount > 0 && (
-                    <div className="flex justify-between text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg font-medium">
-                      <span className="flex items-center gap-1">
-                        <Sparkles size={14} />
-                        Coupon ({appliedCoupon?.code})
-                      </span>
-                      <span className="font-bold">-₹{discountAmount.toLocaleString()}</span>
-                    </div>
-                  )}
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-gray-600">
-                      <span className="flex items-center gap-1.5">
-                        <Truck size={14} />
-                        {cartActiveZone.baseDeliveryFee === 0 && cartActiveZone.extraTransportCharge > 0
-                          ? 'Transport charge'
-                          : cartActiveZone.baseDeliveryFee > 0 && cartActiveZone.extraTransportCharge > 0
-                          ? 'Delivery & Transport charge'
-                          : 'Delivery charge'}
-                      </span>
-                      <span>
-                        {shippingSettingsLoading ? (
-                          <span className="text-xs font-semibold text-gray-400">Loading...</span>
-                        ) : !shippingSettings ? (
-                          <span className="text-xs font-semibold text-red-600">Unavailable</span>
-                        ) : shipping === 0 ? (
-                          <span className="text-emerald-700 font-bold uppercase text-[11px] bg-emerald-50 px-2 py-0.5 rounded">
-                            FREE
-                          </span>
-                        ) : (
-                          `₹${shipping}`
-                        )}
-                      </span>
-                    </div>
-                    {shipping > 0 && cartActiveZone.baseDeliveryFee > 0 && cartActiveZone.extraTransportCharge > 0 && (
-                      <p className="text-[10px] text-gray-500 pl-5">
-                        Includes Delivery ₹{cartActiveZone.baseDeliveryFee} + Transport ₹{cartActiveZone.extraTransportCharge}
-                      </p>
-                    )}
-                  </div>
-
-                  {shipping > 0 && (
-                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-[10.5px] text-amber-900 flex items-start gap-2">
-                      <span className="text-amber-600 font-bold text-xs mt-0.5">⚠️</span>
-                      <div className="leading-snug">
-                        <p className="font-bold">Advance transport charge is strictly non-refundable.</p>
-                        <p className="text-[9.5px] text-amber-800 mt-0.5">
-                          (एडवांस ट्रांसपोर्ट चार्ज नॉन-रिफंडेबल है - ऑर्डर कैंसिल होने पर भाड़ा रिफंड नहीं होगा)
+            {/* RIGHT: Coupon + GST Invoice + Bill Summary + Proceed CTA (5 cols on desktop) */}
+            <div className="lg:col-span-5 space-y-3.5 lg:sticky lg:top-24">
+              {/* Coupon Input Card */}
+              <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
+                {appliedCoupon ? (
+                  <div className="bg-[#FAF8F3] border border-[#083028]/20 rounded-xl p-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-lg bg-[#083028] text-white flex items-center justify-center">
+                        <Ticket size={16} />
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-gray-900">
+                          {appliedCoupon.code} Applied!
+                        </p>
+                        <p className="text-[10px] text-emerald-700 font-medium">
+                          {appliedCoupon.discountType === 'percentage'
+                            ? `${appliedCoupon.discountValue}% OFF`
+                            : `Flat ₹${appliedCoupon.discountValue} OFF`}
                         </p>
                       </div>
                     </div>
-                  )}
-
-                  {/* Low-margin delivery charges row */}
-                  {lowMarginDeliveryTotal > 0 && (
-                    <div className="flex justify-between text-orange-700 bg-orange-50/60 px-2.5 py-1.5 rounded-lg text-xs">
-                      <span className="flex items-center gap-1">📦 Wholesale Item Delivery</span>
-                      <span className="font-bold">₹{lowMarginDeliveryTotal.toLocaleString()}</span>
-                    </div>
-                  )}
-
-                  {/* Free Delivery Threshold Box - Destroyed / Hidden when Zone is OFF */}
-                  {cartActiveZone.zone.isActive &&
-                    cartActiveZone.amountNeededForFreeDelivery > 0 &&
-                    shipping > 0 && (
-                    <p className="text-[11px] bg-amber-50 text-amber-800 p-2 rounded-lg leading-tight">
-                      Add ₹{cartActiveZone.amountNeededForFreeDelivery.toLocaleString('en-IN')} more to qualify for{' '}
-                      <strong>FREE Delivery</strong>!
-                      {hasLowMarginItems && (
-                        <span className="block mt-0.5 text-orange-600">⚠️ Wholesale items are excluded from this threshold.</span>
-                      )}
-                    </p>
-                  )}
-
-                  {/* Divider */}
-                  <div className="pt-3 border-t border-gray-200">
-                    <div className="flex justify-between items-baseline">
-                      <div>
-                        <span className="text-sm sm:text-base font-extrabold text-gray-900">
-                          Final payable amount
-                        </span>
-                        <p className="text-[10px] text-gray-400">Includes all applicable taxes</p>
-                      </div>
-                      <span className="text-lg sm:text-2xl font-black text-[#083028]">
-                        ₹{finalTotal.toLocaleString()}
-                      </span>
-                    </div>
+                    <button
+                      onClick={removeCoupon}
+                      className="text-gray-400 hover:text-red-500 p-1 transition-colors"
+                      title="Remove coupon"
+                    >
+                      <X size={16} />
+                    </button>
                   </div>
-                </div>
-
-                {/* Coupon Input Box */}
-                <div className="mt-5 pt-4 border-t border-gray-100">
-                  {appliedCoupon ? (
-                    <div className="bg-[#FAF8F3] border border-[#083028]/20 rounded-xl p-3 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-[#083028] text-white flex items-center justify-center">
-                          <Ticket size={16} />
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-gray-900">
-                            {appliedCoupon.code} Applied!
-                          </p>
-                          <p className="text-[10px] text-emerald-700 font-medium">
-                            {appliedCoupon.discountType === 'percentage'
-                              ? `${appliedCoupon.discountValue}% OFF`
-                              : `Flat ₹${appliedCoupon.discountValue} OFF`}
-                          </p>
-                        </div>
-                      </div>
+                ) : (
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                      <Ticket size={13} className="text-[#083028]" />
+                      Apply Coupon Code
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={couponCodeInput}
+                        onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                        placeholder="e.g. WELCOME10"
+                        className="flex-1 min-w-0 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold uppercase placeholder:normal-case placeholder:font-normal focus:outline-none focus:ring-1 focus:ring-[#083028]"
+                      />
                       <button
-                        onClick={removeCoupon}
-                        className="text-gray-400 hover:text-red-500 p-1 transition-colors"
-                        title="Remove coupon"
+                        type="button"
+                        onClick={() => handleApplyCoupon()}
+                        disabled={couponLoading || !couponCodeInput}
+                        className="px-3.5 py-2 bg-[#083028] hover:bg-[#051e19] text-white rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
                       >
-                        <X size={16} />
+                        {couponLoading ? '...' : 'Apply'}
                       </button>
                     </div>
-                  ) : (
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                        <Ticket size={13} className="text-[#083028]" />
-                        Apply Coupon Code
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={couponCodeInput}
-                          onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
-                          placeholder="e.g. WELCOME10"
-                          className="flex-1 min-w-0 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold uppercase placeholder:normal-case placeholder:font-normal focus:outline-none focus:ring-1 focus:ring-[#083028]"
-                        />
+
+                    {couponError && (
+                      <p className="text-[11px] text-red-600 mt-1.5 font-medium">
+                        {couponError}
+                      </p>
+                    )}
+
+                    {availableCoupons.length > 0 && (
+                      <div className="mt-2.5">
                         <button
                           type="button"
-                          onClick={() => handleApplyCoupon()}
-                          disabled={couponLoading || !couponCodeInput}
-                          className="px-3.5 py-2 bg-[#083028] hover:bg-[#051e19] text-white rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
+                          onClick={() => setShowCouponsList(!showCouponsList)}
+                          className="text-[11px] text-[#083028] font-bold hover:underline flex items-center gap-1"
                         >
-                          {couponLoading ? '...' : 'Apply'}
+                          <span>🏷️ View available offers ({availableCoupons.length})</span>
                         </button>
-                      </div>
 
-                      {couponError && (
-                        <p className="text-[11px] text-red-600 mt-1.5 font-medium">
-                          {couponError}
-                        </p>
-                      )}
-
-                      {/* View Available Coupons Toggle */}
-                      {availableCoupons.length > 0 && (
-                        <div className="mt-2.5">
-                          <button
-                            type="button"
-                            onClick={() => setShowCouponsList(!showCouponsList)}
-                            className="text-[11px] text-[#083028] font-bold hover:underline flex items-center gap-1"
-                          >
-                            <span>🏷️ View available offers ({availableCoupons.length})</span>
-                          </button>
-
-                          {showCouponsList && (
-                            <div className="mt-2 space-y-2 max-h-48 overflow-y-auto pr-1">
-                              {availableCoupons.map((coupon) => (
-                                <div
-                                  key={coupon.id}
-                                  className="border border-dashed border-[#083028]/30 rounded-lg p-2 bg-[#FAF8F3] flex items-center justify-between text-xs"
-                                >
-                                  <div>
-                                    <span className="font-mono font-bold text-[#083028] text-xs">
-                                      {coupon.code}
-                                    </span>
-                                    <p className="text-[10px] text-gray-500 line-clamp-1">
-                                      {coupon.title}
-                                    </p>
-                                  </div>
-                                  <button
-                                    onClick={() => handleApplyCoupon(coupon.code)}
-                                    className="text-[10px] bg-[#083028] text-white font-bold px-2 py-1 rounded hover:bg-[#051e19]"
-                                  >
-                                    Apply
-                                  </button>
+                        {showCouponsList && (
+                          <div className="mt-2 space-y-2 max-h-48 overflow-y-auto pr-1">
+                            {availableCoupons.map((coupon) => (
+                              <div
+                                key={coupon.id}
+                                className="border border-dashed border-[#083028]/30 rounded-lg p-2 bg-[#FAF8F3] flex items-center justify-between text-xs"
+                              >
+                                <div>
+                                  <span className="font-mono font-bold text-[#083028] text-xs">
+                                    {coupon.code}
+                                  </span>
+                                  <p className="text-[10px] text-gray-500 line-clamp-1">
+                                    {coupon.title}
+                                  </p>
                                 </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Checkout CTA Button */}
-                {shippingSettingsError && (
-                  <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                    {shippingSettingsError}
-                  </p>
+                                <button
+                                  onClick={() => handleApplyCoupon(coupon.code)}
+                                  className="text-[10px] bg-[#083028] text-white font-bold px-2 py-1 rounded hover:bg-[#051e19]"
+                                >
+                                  Apply
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
-                <button
-                  onClick={handleCheckout}
-                  disabled={shippingSettingsLoading || !shippingSettings}
-                  className="w-full mt-5 bg-[#083028] hover:bg-[#051e19] text-white py-3.5 rounded-xl font-bold text-sm transition-all duration-200 shadow-md hover:shadow-lg flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <Lock size={15} />
-                  <span>Proceed to Checkout</span>
-                  <ArrowRight size={16} />
-                </button>
-
-                {/* Trust Badges */}
-                <div className="mt-4 pt-4 border-t border-gray-100 grid grid-cols-3 gap-2 text-center text-[10px] text-gray-500">
-                  <div className="flex flex-col items-center">
-                    <Truck size={14} className="text-[#083028] mb-0.5" />
-                    <span>
-                      {cartActiveZone.baseDeliveryFee === 0 && cartActiveZone.extraTransportCharge > 0
-                        ? `Transport ₹${cartActiveZone.deliveryFee.toLocaleString('en-IN')}`
-                        : cartActiveZone.zone.isActive && cartActiveZone.zone.isFreeDeliveryEnabled !== false && cartActiveZone.baseDeliveryFee > 0
-                        ? `Free over ₹${cartActiveZone.zone.freeDeliveryThreshold.toLocaleString('en-IN')}`
-                        : `Shipping ₹${cartActiveZone.deliveryFee.toLocaleString('en-IN')}`}
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-center">
-                    <RotateCcw size={14} className="text-[#083028] mb-0.5" />
-                    <span>
-                      {cartActiveZone.zone.isReturnEnabled !== false && (cartActiveZone.zone.returnWindowDays ?? 0) > 0
-                        ? `${cartActiveZone.zone.returnWindowDays} Day${cartActiveZone.zone.returnWindowDays === 1 ? '' : 's'} Return`
-                        : 'No Returns'}
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-center">
-                    <ShieldCheck size={14} className="text-[#083028] mb-0.5" />
-                    <span>100% Secure</span>
-                  </div>
-                </div>
               </div>
+
+              {/* Collapsible GST Invoice Card (Closed / Open states matching screenshots) */}
+              <GstInvoiceAccordion
+                enabled={gstDetails.enabled}
+                onToggle={(enabled) => updateGstDetails({ enabled })}
+                companyName={gstDetails.companyName}
+                onCompanyNameChange={(companyName) => updateGstDetails({ companyName })}
+                gstin={gstDetails.gstin}
+                onGstinChange={(gstin) => updateGstDetails({ gstin })}
+                errors={gstErrors}
+              />
+
+              {shippingSettingsError && (
+                <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                  {shippingSettingsError}
+                </p>
+              )}
+
+              {/* Bill Summary Card with Transportation Charges & Product Weight kg/g toggle */}
+              <BillSummaryCard
+                subtotal={subtotal}
+                transportationCharges={shipping}
+                couponDiscount={discountAmount}
+                couponCode={appliedCoupon?.code}
+                total={finalTotal}
+                totalWeightKg={totalWeightKg}
+                weightUnit={weightUnit}
+                onWeightUnitChange={setWeightUnit}
+                shippingReady={!shippingSettingsLoading && Boolean(shippingSettings)}
+                isZoneClosed={Boolean(cartActiveZone.isClosed)}
+                zoneClosedMessage={cartActiveZone.closedMessage}
+                ctaSlot={
+                  <button
+                    type="button"
+                    onClick={handleCheckout}
+                    disabled={shippingSettingsLoading || !shippingSettings || Boolean(cartActiveZone.isClosed)}
+                    className="w-full rounded-xl bg-[#1B5E7A] hover:bg-[#14495E] text-white py-3.5 px-4 font-bold text-base shadow-md transition-all flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <span>Proceed to Checkout</span>
+                    <ChevronRight size={18} />
+                  </button>
+                }
+              />
             </div>
           </div>
         )}
@@ -912,7 +741,7 @@ export default function CartPage() {
                   key={n}
                   className="bg-white rounded-2xl p-4 border border-gray-100 animate-pulse space-y-3"
                 >
-                  <div className="aspect-[3/4] bg-gray-200 rounded-xl w-full" />
+                  <div className="aspect-square bg-gray-200 rounded-xl w-full" />
                   <div className="h-4 bg-gray-200 rounded w-3/4" />
                   <div className="h-4 bg-gray-200 rounded w-1/2" />
                   <div className="h-9 bg-gray-200 rounded-xl w-full" />
@@ -935,13 +764,13 @@ export default function CartPage() {
                     className="group bg-white rounded-2xl border border-gray-200/80 overflow-hidden shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col justify-between"
                   >
                     {/* Image Area */}
-                    <div className="relative aspect-[3/4] bg-[#EDE8DF] overflow-hidden">
-                      <Link href={`/product/${prod.id}`} className="block w-full h-full">
+                    <div className="relative aspect-square bg-white px-3.5 py-1.5 sm:px-4 sm:py-2 overflow-hidden">
+                      <Link href={getProductPath({ id: prod.id, name: prod.name })} className="relative block w-full h-full">
                         <Image
                           src={prod.image}
                           alt={prod.name}
                           fill
-                          className="object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                          className="object-contain object-center"
                           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                         />
                       </Link>
@@ -995,7 +824,7 @@ export default function CartPage() {
                     <div className="p-3 sm:p-4 flex flex-col justify-between flex-1">
                       <div>
                         <Link
-                          href={`/product/${prod.id}`}
+                          href={getProductPath({ id: prod.id, name: prod.name })}
                           className="font-bold text-xs sm:text-sm text-gray-900 line-clamp-2 hover:text-[#083028] transition-colors leading-snug"
                         >
                           {prod.name}

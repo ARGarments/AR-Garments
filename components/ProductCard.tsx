@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { ShoppingCart, Heart, Info, Package, TrendingUp, TrendingDown } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -10,6 +11,8 @@ import { calculateZoneDelivery, DEFAULT_ZONE_SETTINGS } from '@/lib/zoneShipping
 import { Truck } from 'lucide-react';
 import { useWishlist } from '@/context/WishlistContext';
 import { useZonePriceRules } from '@/context/ZonePriceRulesContext';
+import { getProductPath } from '@/lib/productSlug';
+import { SoldOutImageOverlay, OutOfStockCardActions } from '@/components/OutOfStockCardParts';
 
 export interface Product {
   id: number | string;
@@ -24,6 +27,8 @@ export interface Product {
   images?: string[];
   description?: string;
   badge?: string;
+  stock?: number;
+  effectiveStock?: number;
   deliveryType?: 'standard' | 'low_margin';
   delivery_type?: 'standard' | 'low_margin';
   deliveryChargeAmount?: number;
@@ -95,6 +100,13 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
   // 'standard' (default) -> Free Delivery green tag
   // 'low_margin' -> + Delivery orange tag
   const isLowMargin = (product.deliveryType || product.delivery_type) === 'low_margin';
+  const resolvedStock =
+    typeof product.effectiveStock === 'number'
+      ? product.effectiveStock
+      : typeof product.stock === 'number'
+      ? product.stock
+      : 1;
+  const isOutOfStock = resolvedStock <= 0;
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -133,9 +145,9 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
         showDeliveryTooltip ? 'z-50' : 'hover:z-30 focus-within:z-30'
       }`}
     >
-      <Link href={`/product/${product.id}`} className="block flex-1">
+      <Link href={getProductPath({ id: product.id, name: product.name })} className="block flex-1">
         {/* Image area */}
-        <div className="relative bg-[#EDE8DF] w-full h-[180px] sm:h-[220px] md:h-[260px] rounded-t-xl sm:rounded-t-2xl overflow-hidden">
+        <div className="relative bg-white w-full aspect-square px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-t-xl sm:rounded-t-2xl overflow-hidden">
           {/* Optional Badge */}
           {product.badge && (
             <span className="absolute top-2.5 left-2.5 z-10 bg-[#083028] text-white text-[10px] sm:text-[11px] font-bold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md uppercase tracking-wider">
@@ -161,13 +173,17 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
             />
           </button>
 
-          <Image
-            src={product.image}
-            alt={product.name}
-            fill
-            className="premium-image object-cover object-top"
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
-          />
+          {isOutOfStock && <SoldOutImageOverlay />}
+
+          <div className="relative w-full h-full">
+            <Image
+              src={product.image}
+              alt={product.name}
+              fill
+              className={`object-contain object-center ${isOutOfStock ? 'grayscale-[25%] brightness-95' : ''}`}
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
+            />
+          </div>
         </div>
 
         {/* Content area */}
@@ -226,39 +242,58 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
                     <span>Free Delivery</span>
                   </span>
                 ) : (
-                  <span
-                    className="relative group/tooltip inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded border border-orange-200/70 cursor-pointer"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setShowDeliveryTooltip((prev) => !prev);
-                    }}
-                  >
-                    <Package size={10} className="shrink-0 text-orange-600" />
-                    <span>+ Delivery</span>
-                    <Info size={10} className="shrink-0 text-orange-500" />
-                    <div
-                      className={`absolute right-0 top-full mt-2 w-64 sm:w-72 z-[100] rounded-2xl bg-gray-950 text-white p-3.5 shadow-2xl border border-gray-800 text-left transition-all duration-200 ${
-                        showDeliveryTooltip
-                          ? 'opacity-100 pointer-events-auto visible'
-                          : 'opacity-0 pointer-events-none invisible group-hover/tooltip:opacity-100 group-hover/tooltip:pointer-events-auto group-hover/tooltip:visible'
-                      }`}
+                  <>
+                    <button
+                      type="button"
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
+                        setShowDeliveryTooltip((prev) => !prev);
                       }}
+                      className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 px-1.5 py-0.5 rounded border border-orange-200/70 cursor-pointer transition-colors"
+                      aria-expanded={showDeliveryTooltip}
                     >
-                      <p className="font-bold text-xs sm:text-sm text-white leading-tight">
-                        Why No Free Delivery? / फ्री डिलीवरी क्यों नहीं?
-                      </p>
-                      <p className="text-[11px] sm:text-xs text-gray-200 mt-2 leading-relaxed">
-                        Sold at razor-thin wholesale margins, this product does not count towards the Free Delivery threshold.
-                      </p>
-                      <p className="text-[11px] sm:text-xs text-gray-300 mt-1.5 leading-relaxed">
-                        इस प्रोडक्ट की कीमत बहुत कम मार्जिन पर तय की गई है। इसलिए यह ऑर्डर फ्री डिलीवरी छूट के अंतर्गत नहीं आता है।
-                      </p>
-                    </div>
-                  </span>
+                      <Package size={10} className="shrink-0 text-orange-600" />
+                      <span>+ Delivery</span>
+                      <Info size={10} className="shrink-0 text-orange-500" />
+                    </button>
+
+                    {showDeliveryTooltip &&
+                      typeof document !== 'undefined' &&
+                      createPortal(
+                        <div
+                          role="dialog"
+                          aria-label="Delivery eligibility notice"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setShowDeliveryTooltip(false);
+                          }}
+                          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/25 backdrop-blur-[1px] p-3 sm:p-4 animate-in fade-in duration-150"
+                        >
+                          <div className="w-full max-w-xl rounded-2xl sm:rounded-full border-2 border-[#EA8C1E] bg-[#FFF3DF] px-3.5 py-2.5 sm:px-5 sm:py-3 shadow-2xl text-[#8A3B08]">
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                              <div className="flex items-center gap-2 shrink-0 sm:border-r sm:border-[#D97706]/40 sm:pr-3">
+                                <Package size={20} className="shrink-0 text-[#D97706]" strokeWidth={2} />
+                                <span className="h-4 w-px bg-[#D97706]/40" />
+                                <span className="text-sm font-black tracking-tight text-[#8A3B08] whitespace-nowrap">
+                                  + Delivery
+                                </span>
+                              </div>
+                              <div className="min-w-0 text-left leading-snug">
+                                <p className="text-xs sm:text-[13px] font-semibold text-[#7C2D12]">
+                                  Price/value of this item does not count for free delivery
+                                </p>
+                                <p className="text-xs sm:text-[13px] font-semibold text-[#7C2D12] mt-0.5">
+                                  फ्री डिलीवरी के लिए इस सामान के रुपये / वैल्यू नहीं जुड़ेंगे।
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>,
+                        document.body
+                      )}
+                  </>
                 )}
               </div>
             </div>
@@ -267,18 +302,25 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
       </Link>
 
       <div className="px-2.5 pb-2.5 sm:px-4 sm:pb-4">
-        {/* Outlined Add to Cart button */}
-        <button
-          onClick={handleAddToCart}
-          className={`premium-button w-full border border-gray-300 py-1.5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium transition-all duration-200 flex items-center justify-center gap-1.5 ${
-            added
-              ? 'bg-[#083028] text-white border-[#083028]'
-              : 'bg-[#F5F1E8] hover:bg-[#083028] hover:text-white hover:border-[#083028] text-gray-700'
-          }`}
-        >
-          <ShoppingCart size={13} strokeWidth={1.5} />
-          {added ? 'Added to Cart ✓' : 'Add to Cart'}
-        </button>
+        {isOutOfStock ? (
+          <OutOfStockCardActions
+            productId={String(product.id)}
+            productName={product.name}
+            productImage={product.image}
+          />
+        ) : (
+          <button
+            onClick={handleAddToCart}
+            className={`premium-button w-full border border-gray-300 py-1.5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium transition-all duration-200 flex items-center justify-center gap-1.5 ${
+              added
+                ? 'bg-[#083028] text-white border-[#083028]'
+                : 'bg-[#F5F1E8] hover:bg-[#083028] hover:text-white hover:border-[#083028] text-gray-700'
+            }`}
+          >
+            <ShoppingCart size={13} strokeWidth={1.5} />
+            {added ? 'Added to Cart ✓' : 'Add to Cart'}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -50,9 +50,11 @@ function CategoryContent() {
 
   const initialCategory = searchParams.get('category') || 'All';
   const initialSubcategory = searchParams.get('subcategory') || '';
+  const initialChild = searchParams.get('type') || searchParams.get('child') || '';
   const initialSearch = searchParams.get('search') || '';
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>(initialSubcategory);
+  const [selectedChild, setSelectedChild] = useState<string>(initialChild);
   const [searchQuery, setSearchQuery] = useState<string>(initialSearch);
   const [selectedPriceRange, setSelectedPriceRange] = useState<number>(0);
   const [sortBy, setSortBy] = useState<string>('featured');
@@ -100,6 +102,13 @@ function CategoryContent() {
             categoryId: (product.category_id as string) || undefined,
             subcategoryId: (product.subcategory_id as string) || undefined,
             image: product.image as string,
+            stock: typeof product.stock === 'number' ? product.stock : 0,
+            effectiveStock:
+              typeof product.effective_stock === 'number'
+                ? product.effective_stock
+                : typeof product.stock === 'number'
+                ? product.stock
+                : 0,
             deliveryType: (product.delivery_type === 'low_margin' || product.deliveryType === 'low_margin') ? 'low_margin' : 'standard',
             delivery_type: (product.delivery_type === 'low_margin' || product.deliveryType === 'low_margin') ? 'low_margin' : 'standard',
             deliveryChargeAmount: Number(product.delivery_charge_amount || 0),
@@ -134,9 +143,11 @@ function CategoryContent() {
   useEffect(() => {
     const cat = searchParams.get('category');
     const subcategory = searchParams.get('subcategory') || '';
+    const child = searchParams.get('type') || searchParams.get('child') || '';
     const s = searchParams.get('search') || '';
     setSelectedCategory(cat || 'All');
     setSelectedSubcategory(subcategory);
+    setSelectedChild(child);
     setSearchQuery(s);
     setCurrentPage(1);
   }, [searchParams]);
@@ -144,6 +155,7 @@ function CategoryContent() {
   const handleCategoryChange = (category: string) => {
     setSelectedCategory(category);
     setSelectedSubcategory('');
+    setSelectedChild('');
     setCurrentPage(1);
     const searchPart = searchQuery ? `&search=${encodeURIComponent(searchQuery)}` : '';
     router.push(category === 'All' ? `/category${searchQuery ? `?search=${encodeURIComponent(searchQuery)}` : ''}` : `/category?category=${encodeURIComponent(category)}${searchPart}`);
@@ -152,10 +164,25 @@ function CategoryContent() {
   const handleSubcategoryChange = (parent: CategoryNode, subcategory: CategoryNode) => {
     setSelectedCategory(parent.name);
     setSelectedSubcategory(subcategory.name);
+    setSelectedChild('');
     setCurrentPage(1);
     const searchPart = searchQuery ? `&search=${encodeURIComponent(searchQuery)}` : '';
     router.push(
       `/category?category=${encodeURIComponent(parent.name)}&subcategory=${encodeURIComponent(subcategory.name)}${searchPart}`
+    );
+    window.setTimeout(() => {
+      document.getElementById('catalog-products')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  };
+
+  const handleChildCategoryChange = (parent: CategoryNode, subcategory: CategoryNode, child: CategoryNode) => {
+    setSelectedCategory(parent.name);
+    setSelectedSubcategory(subcategory.name);
+    setSelectedChild(child.name);
+    setCurrentPage(1);
+    const searchPart = searchQuery ? `&search=${encodeURIComponent(searchQuery)}` : '';
+    router.push(
+      `/category?category=${encodeURIComponent(parent.name)}&subcategory=${encodeURIComponent(subcategory.name)}&type=${encodeURIComponent(child.name)}${searchPart}`
     );
     window.setTimeout(() => {
       document.getElementById('catalog-products')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -174,24 +201,43 @@ function CategoryContent() {
   const selectedSubcategoryNode = selectedParent?.children?.find(
     (subcategory) => subcategory.name === selectedSubcategory
   );
+  const selectedChildNode = selectedSubcategoryNode?.children?.find(
+    (child) => child.name === selectedChild
+  );
   const subcategoryNameById = useMemo(() => {
-    const entries = categoryTree.flatMap((parent) => (
-      (parent.children || []).map((subcategory) => [subcategory.id, subcategory.name] as const)
-    ));
+    const entries: Array<readonly [string, string]> = [];
+    for (const parent of categoryTree) {
+      for (const sub of parent.children || []) {
+        entries.push([sub.id, sub.name] as const);
+        for (const child of sub.children || []) {
+          entries.push([child.id, child.name] as const);
+        }
+      }
+    }
     return new Map(entries);
   }, [categoryTree]);
   const browserSubcategories = (selectedParent?.children || []).map((subcategory) => ({
     parent: selectedParent,
     subcategory,
   }));
+  const browserChildCategories = (selectedSubcategoryNode?.children || []).map((child) => ({
+    parent: selectedParent,
+    subcategory: selectedSubcategoryNode!,
+    child,
+  }));
 
   // Filter + Sort
   const filteredProducts = useMemo(() => {
+    const allowedSubIds = selectedChildNode
+      ? new Set([selectedChildNode.id])
+      : selectedSubcategoryNode
+      ? new Set([selectedSubcategoryNode.id, ...(selectedSubcategoryNode.children || []).map((c) => c.id)])
+      : null;
+
     return allProducts
       .filter((p) => {
         const matchesCategory = selectedCategory === 'All' || p.category === selectedCategory;
-        const matchesSubcategory = !selectedSubcategoryNode
-          || p.subcategoryId === selectedSubcategoryNode.id;
+        const matchesSubcategory = !allowedSubIds || (p.subcategoryId ? allowedSubIds.has(p.subcategoryId) : false);
         const priceConfig = PRICE_RANGES[selectedPriceRange];
         const matchesPrice = p.numericPrice >= priceConfig.min && p.numericPrice <= priceConfig.max;
         const q = searchQuery.trim().toLowerCase();
@@ -208,7 +254,7 @@ function CategoryContent() {
         if (sortBy === 'name-asc') return a.name.localeCompare(b.name);
         return 0;
       });
-  }, [allProducts, selectedCategory, selectedSubcategoryNode, selectedPriceRange, sortBy, searchQuery, subcategoryNameById]);
+  }, [allProducts, selectedCategory, selectedSubcategoryNode, selectedChildNode, selectedPriceRange, sortBy, searchQuery, subcategoryNameById]);
 
   // Pagination
   const totalPages = Math.ceil(filteredProducts.length / ITEMS_PER_PAGE) || 1;
@@ -220,6 +266,7 @@ function CategoryContent() {
   const resetFilters = () => {
     setSelectedCategory('All');
     setSelectedSubcategory('');
+    setSelectedChild('');
     setSearchQuery('');
     setSelectedPriceRange(0);
     setSortBy('featured');
@@ -260,9 +307,15 @@ function CategoryContent() {
                 <span className="text-white font-medium">{selectedSubcategory}</span>
               </>
             )}
+            {selectedChild && (
+              <>
+                <ChevronRight size={12} className="sm:w-3.5 sm:h-3.5" />
+                <span className="text-white font-medium">{selectedChild}</span>
+              </>
+            )}
           </div>
           <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-white tracking-tight mb-1.5 sm:mb-2">
-            {selectedSubcategory || (selectedCategory === 'All' ? 'Explore Our Collections' : selectedCategory)}
+            {selectedChild || selectedSubcategory || (selectedCategory === 'All' ? 'Explore Our Collections' : selectedCategory)}
           </h1>
           <p className="text-xs sm:text-sm md:text-base text-gray-300 max-w-2xl leading-relaxed">
             Discover exquisite handcrafted ethnic wear designed with premium fabrics,
@@ -457,6 +510,59 @@ function CategoryContent() {
                       </button>
                     ))}
                   </div>
+
+                  {selectedSubcategoryNode && browserChildCategories.length > 0 && (
+                    <div className="mt-5 border-t border-gray-200 pt-4">
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-indigo-600">Select Brand / Type</p>
+                          <h3 className="truncate text-sm font-bold text-gray-900">{selectedSubcategoryNode.name}</h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSubcategoryChange(selectedParent, selectedSubcategoryNode)}
+                          className="shrink-0 text-[10px] font-bold text-indigo-600"
+                        >
+                          All {selectedSubcategoryNode.name}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-x-2 gap-y-4">
+                        {browserChildCategories.map(({ parent, subcategory, child }) => (
+                          <button
+                            key={child.id}
+                            type="button"
+                            onClick={() => handleChildCategoryChange(parent, subcategory, child)}
+                            className={`group min-w-0 text-center ${
+                              selectedChildNode?.id === child.id ? 'text-indigo-600' : 'text-gray-800'
+                            }`}
+                          >
+                            <span className={`relative mx-auto block aspect-square w-full overflow-hidden rounded-2xl border bg-[#F1F3F8] ${
+                              selectedChildNode?.id === child.id
+                                ? 'border-indigo-500 ring-2 ring-indigo-500/15'
+                                : 'border-transparent'
+                            }`}>
+                              {child.image ? (
+                                <Image
+                                  src={child.image}
+                                  alt={child.name}
+                                  fill
+                                  className="object-cover object-top transition duration-300 group-active:scale-95"
+                                  sizes="(max-width: 639px) 27vw, 100px"
+                                />
+                              ) : (
+                                <span className="flex h-full w-full items-center justify-center text-xl font-black text-indigo-800">
+                                  {child.name.charAt(0)}
+                                </span>
+                              )}
+                            </span>
+                            <span className="mt-1.5 block line-clamp-2 text-[10px] font-semibold leading-tight">
+                              {child.name}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -583,6 +689,11 @@ function CategoryContent() {
                           <span className="mt-2 block line-clamp-2 text-[11px] font-bold leading-tight text-gray-900 sm:text-xs">
                             {subcategory.name}
                           </span>
+                          {(subcategory.children || []).length > 0 && (
+                            <span className="mt-0.5 block text-[9px] font-semibold text-indigo-600">
+                              {(subcategory.children || []).length} {(subcategory.children || []).length === 1 ? 'option' : 'options'}
+                            </span>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -600,6 +711,63 @@ function CategoryContent() {
                         <span className="block text-xs text-gray-500">No subcategories have been added yet.</span>
                       </span>
                     </button>
+                  )}
+
+                  {selectedSubcategoryNode && browserChildCategories.length > 0 && (
+                    <div className="mt-5 border-t border-gray-200 pt-4">
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-indigo-600">
+                            Shop {selectedSubcategoryNode.name}
+                          </p>
+                          <h4 className="text-sm font-black text-gray-900 sm:text-base">
+                            Brands &amp; Sub-Types
+                          </h4>
+                        </div>
+                        {selectedChildNode && (
+                          <button
+                            type="button"
+                            onClick={() => handleSubcategoryChange(selectedParent, selectedSubcategoryNode)}
+                            className="text-xs font-bold text-indigo-700 hover:underline"
+                          >
+                            View all {selectedSubcategoryNode.name}
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-6 lg:grid-cols-7">
+                        {browserChildCategories.map(({ parent, subcategory, child }) => (
+                          <button
+                            key={child.id}
+                            type="button"
+                            onClick={() => handleChildCategoryChange(parent, subcategory, child)}
+                            className={`group min-w-0 rounded-xl border p-2 text-center transition sm:p-3 ${
+                              selectedChildNode?.id === child.id
+                                ? 'border-indigo-600 bg-indigo-50 shadow-sm ring-1 ring-indigo-600/10'
+                                : 'border-gray-200 bg-white hover:-translate-y-0.5 hover:border-indigo-500/40 hover:shadow-sm'
+                            }`}
+                          >
+                            <span className="relative mx-auto block aspect-square w-full max-w-16 overflow-hidden rounded-xl bg-[#F4F1EA]">
+                              {child.image ? (
+                                <Image
+                                  src={child.image}
+                                  alt={child.name}
+                                  fill
+                                  className="object-cover object-top transition duration-300 group-hover:scale-105"
+                                  sizes="64px"
+                                />
+                              ) : (
+                                <span className="flex h-full w-full items-center justify-center text-lg font-black text-indigo-800">
+                                  {child.name.charAt(0)}
+                                </span>
+                              )}
+                            </span>
+                            <span className="mt-2 block line-clamp-2 text-[11px] font-bold leading-tight text-gray-900 sm:text-xs">
+                              {child.name}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
@@ -663,7 +831,7 @@ function CategoryContent() {
         </div>
 
         {/* Active Filter Badges */}
-        {(selectedCategory !== 'All' || selectedSubcategory || selectedPriceRange !== 0) && (
+        {(selectedCategory !== 'All' || selectedSubcategory || selectedChild || selectedPriceRange !== 0) && (
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap mb-4 sm:mb-6">
             <span className="text-[11px] sm:text-xs text-gray-400 font-semibold uppercase tracking-wider">Active:</span>
             {selectedCategory !== 'All' && (
@@ -681,6 +849,18 @@ function CategoryContent() {
                   onClick={() => handleCategoryChange(selectedCategory)}
                   className="hover:bg-white/20 rounded-full p-0.5"
                   aria-label="Clear subcategory filter"
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            )}
+            {selectedChild && selectedParent && selectedSubcategoryNode && (
+              <span className="inline-flex items-center gap-1 bg-indigo-600 text-white text-[11px] sm:text-xs font-semibold px-2.5 py-1 rounded-full">
+                {selectedChild}
+                <button
+                  onClick={() => handleSubcategoryChange(selectedParent, selectedSubcategoryNode)}
+                  className="hover:bg-white/20 rounded-full p-0.5"
+                  aria-label="Clear child category filter"
                 >
                   <X size={11} />
                 </button>

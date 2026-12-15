@@ -115,6 +115,103 @@ function applyOptimisticStatus(order: Order, status: OrderStatus): Order {
   return updatedOrder;
 }
 
+function ReturnEvidenceBlock({
+  order,
+  tone,
+}: {
+  order: Order;
+  tone: 'red' | 'amber';
+}) {
+  const headingClass = tone === 'red' ? 'text-red-800' : 'text-amber-900';
+  const borderClass = tone === 'red' ? 'border-red-200' : 'border-amber-300';
+  const dividerClass = tone === 'red' ? 'border-red-100' : 'border-amber-100';
+  const chipClass =
+    tone === 'red'
+      ? 'border-red-200 bg-red-50 text-red-900'
+      : 'border-amber-200 bg-amber-50 text-amber-800';
+  const reasonText =
+    tone === 'red'
+      ? order.cancellationReason || 'No specific reason provided by customer.'
+      : order.returnReason || 'No return message provided.';
+
+  return (
+    <div className={`mt-2 rounded-xl bg-white/95 border ${borderClass} p-3 shadow-xs space-y-2.5`}>
+      <div>
+        <p className={`text-[11px] font-black uppercase tracking-wider ${headingClass}`}>
+          Why Customer is Returning:
+        </p>
+        <p className="mt-1 text-sm font-bold text-gray-950 whitespace-pre-wrap">
+          {reasonText}
+        </p>
+        {order.returnComments && (
+          <p className={`mt-1 text-xs text-gray-700 whitespace-pre-wrap rounded-lg border px-2.5 py-1.5 ${chipClass}`}>
+            <strong>Customer Comments:</strong> {order.returnComments}
+          </p>
+        )}
+      </div>
+
+      {order.returnItems && order.returnItems.length > 0 && (
+        <div className={`border-t ${dividerClass} pt-2`}>
+          <p className={`text-[11px] font-black uppercase tracking-wider ${headingClass} mb-1.5`}>
+            Items Selected for Return ({order.returnItems.length}):
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {order.returnItems.map((retItem, rIdx) => (
+              <span
+                key={`${retItem.id || retItem.name}-${rIdx}`}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold text-gray-900 ${chipClass}`}
+              >
+                <span>{retItem.name}</span>
+                <span className="text-[11px] font-bold">× {retItem.quantity}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {order.returnImages && order.returnImages.length > 0 && (
+        <div className={`border-t ${dividerClass} pt-2.5`}>
+          <p className={`text-[11px] font-black uppercase tracking-wider ${headingClass} mb-2`}>
+            Uploaded Product / Damage Photos ({order.returnImages.length}):
+          </p>
+          <div className="flex flex-wrap gap-2.5">
+            {order.returnImages.map((imgUrl, idx) => {
+              const isPdf = /\.pdf($|\?)/i.test(imgUrl);
+              return (
+                <a
+                  key={`${imgUrl}-${idx}`}
+                  href={imgUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`group relative h-20 w-20 overflow-hidden rounded-xl border-2 bg-gray-50 shadow-2xs transition hover:border-[#083028] ${borderClass}`}
+                  title="Click to view full file"
+                >
+                  {isPdf ? (
+                    <div className="flex h-full w-full flex-col items-center justify-center bg-red-50 text-red-700 p-1">
+                      <FileText size={22} />
+                      <span className="mt-1 text-[10px] font-bold">Open PDF</span>
+                    </div>
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={imgUrl}
+                      alt={`Customer uploaded proof ${idx + 1}`}
+                      className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                    />
+                  )}
+                  <span className="absolute bottom-1 right-1 rounded bg-black/65 px-1 text-[9px] font-bold text-white">
+                    <ExternalLink size={10} />
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StatusBadge({ status }: { status: OrderStatus }) {
   const normalized = ALL_STATUSES.includes(status) ? status : 'Pending';
 
@@ -282,13 +379,23 @@ function AdminOrderCard({
           {order.status === 'Cancelled' && (
             <div className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-red-700 bg-red-50 border border-red-200 px-2.5 py-1 rounded-xl max-w-xl">
               <Ban size={13} className="shrink-0 text-red-600" />
-              <span className="truncate">Cancelled: {order.cancellationReason || 'No reason specified'}</span>
+              <span className="truncate">
+                Returned / Cancelled: {order.cancellationReason || 'No reason specified'}
+                {order.returnImages && order.returnImages.length > 0
+                  ? ` • 📷 ${order.returnImages.length} file${order.returnImages.length === 1 ? '' : 's'}`
+                  : ''}
+              </span>
             </div>
           )}
           {order.returnStatus === 'requested' && (
             <div className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-300 px-2.5 py-1 rounded-xl max-w-xl">
               <RotateCcw size={13} className="shrink-0 text-amber-600" />
-              <span className="truncate">Return Requested: {order.returnReason || 'Customer requested return'}</span>
+              <span className="truncate">
+                Return Requested: {order.returnReason || 'Customer requested return'}
+                {order.returnImages && order.returnImages.length > 0
+                  ? ` • 📷 ${order.returnImages.length} file${order.returnImages.length === 1 ? '' : 's'}`
+                  : ''}
+              </span>
             </div>
           )}
         </div>
@@ -357,7 +464,7 @@ function AdminOrderCard({
             </div>
           </div>
 
-          {/* Cancellation Info Banner */}
+          {/* Cancellation / Return Info Banner */}
           {order.status === 'Cancelled' && (
             <div className="rounded-2xl border-2 border-red-300 bg-red-50/80 p-4 shadow-sm">
               <div className="flex items-start gap-3">
@@ -367,20 +474,13 @@ function AdminOrderCard({
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm font-black text-red-950 uppercase tracking-wide">
-                      Order Cancelled
+                      Order Returned / Cancelled
                     </h4>
                     <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200">
-                      Cancelled by {order.cancelledBy || 'Customer'}
+                      By {order.cancelledBy || 'Customer'}
                     </span>
                   </div>
-                  <div className="mt-2 rounded-xl bg-white/90 border border-red-200 p-3">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-red-800">
-                      Reason for Cancellation:
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-gray-900 whitespace-pre-wrap">
-                      {order.cancellationReason || 'No specific cancellation reason provided by customer.'}
-                    </p>
-                  </div>
+                  <ReturnEvidenceBlock order={order} tone="red" />
                   {order.paymentMethod === 'online' && order.paymentStatus === 'paid' && (
                     <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
                       <span className="font-bold text-gray-700">Online Refund Status:</span>
@@ -420,14 +520,7 @@ function AdminOrderCard({
                       )}
                     </div>
                   </div>
-                  <div className="mt-2 rounded-xl bg-white/95 border border-amber-300 p-3 shadow-xs">
-                    <p className="text-[11px] font-black uppercase tracking-wider text-amber-900">
-                      Why Customer is Returning:
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-gray-900 whitespace-pre-wrap">
-                      {order.returnReason || 'No return message provided.'}
-                    </p>
-                  </div>
+                  <ReturnEvidenceBlock order={order} tone="amber" />
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <p className="text-xs text-amber-900 font-medium">
                       Review customer reason and proceed with pickup or return processing.
@@ -578,6 +671,7 @@ function AdminOrderCard({
 export default function AdminOrdersPage() {
   const { toast } = useToast();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [orderFilter, setOrderFilter] = useState<'all' | 'returns'>('all');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -690,6 +784,42 @@ export default function AdminOrdersPage() {
         </div>
       )}
 
+      {/* Filter Pills: All Orders vs Return Requests */}
+      {!loading && orders.length > 0 && (() => {
+        const isReturnOrProofOrder = (o: Order) =>
+          (o.returnStatus && o.returnStatus !== 'none') ||
+          Boolean(o.returnReason) ||
+          Boolean(o.returnImages && o.returnImages.length > 0);
+        const returnOrdersCount = orders.filter(isReturnOrProofOrder).length;
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOrderFilter('all')}
+              className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                orderFilter === 'all'
+                  ? 'bg-[#083028] text-white shadow-xs'
+                  : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+              }`}
+            >
+              All Orders ({orders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrderFilter('returns')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                orderFilter === 'returns'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-white border border-amber-300 text-amber-900 hover:bg-amber-50'
+              }`}
+            >
+              <RotateCcw size={13} />
+              <span>Return Requests ({returnOrdersCount})</span>
+            </button>
+          </div>
+        );
+      })()}
+
       {loading ? (
         <div className="flex h-48 items-center justify-center">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#083028] border-t-transparent" />
@@ -704,7 +834,15 @@ export default function AdminOrdersPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {orders.map((order) => (
+          {orders
+            .filter((order) =>
+              orderFilter === 'returns'
+                ? (order.returnStatus && order.returnStatus !== 'none') ||
+                  Boolean(order.returnReason) ||
+                  Boolean(order.returnImages && order.returnImages.length > 0)
+                : true
+            )
+            .map((order) => (
             <AdminOrderCard
               key={order.id}
               order={order}

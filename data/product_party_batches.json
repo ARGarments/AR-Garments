@@ -1,8 +1,71 @@
 [
   {
+    "id": "520a3ca8-b8a9-402f-83d8-e09f7ccc66d4",
+    "partyId": null,
+    "productId": "prod-1796564817140",
+    "productName": "Women's Rayon Mirror & Thread Work Round-Neck Short Kurti",
+    "variantId": null,
+    "sku": null,
+    "inwardQuantity": 15,
+    "availableQuantity": 15,
+    "partyCostPrice": 196,
+    "sellingPrice": 345,
+    "batchNumber": "BATCH-817278",
+    "notes": "Direct Store Inward (No Party)",
+    "createdAt": "2026-12-06T13:46:57.334278+00:00",
+    "updatedAt": "2026-12-06T13:46:57.334278+00:00"
+  },
+  {
+    "id": "9b38dc16-6913-431d-94de-3c8f4b452f7a",
+    "partyId": null,
+    "productId": "prod-1796562141087",
+    "productName": "Women's Rayon V-Neck Short Kurti",
+    "variantId": null,
+    "sku": null,
+    "inwardQuantity": 18,
+    "availableQuantity": 18,
+    "partyCostPrice": 96,
+    "sellingPrice": 345,
+    "batchNumber": "BATCH-141259",
+    "notes": "Direct Store Inward (No Party)",
+    "createdAt": "2026-12-06T13:02:21.306699+00:00",
+    "updatedAt": "2026-12-06T13:02:21.306699+00:00"
+  },
+  {
+    "id": "04c337c7-d770-45d2-85b5-16d4c8da1e77",
+    "partyId": null,
+    "productId": "prod-1796150293111",
+    "productName": "Shirt",
+    "variantId": null,
+    "sku": null,
+    "inwardQuantity": 150,
+    "availableQuantity": 150,
+    "partyCostPrice": 0,
+    "sellingPrice": 810,
+    "batchNumber": "BATCH-293233",
+    "notes": "Direct Store Inward (No Party)",
+    "createdAt": "2026-12-01T18:38:13.274212+00:00",
+    "updatedAt": "2026-12-01T18:38:13.274212+00:00"
+  },
+  {
+    "id": "7d023e1e-722b-4a56-b7be-5504d83f0f4e",
+    "partyId": null,
+    "productId": "prod-1795968725381",
+    "productName": "Baby Girls Premium Floral Embroidered Tops – Pack of 3 | Pink, Yellow & Sky Blue Colour Combo",
+    "variantId": null,
+    "sku": null,
+    "inwardQuantity": 12,
+    "availableQuantity": 12,
+    "partyCostPrice": 105,
+    "sellingPrice": 390,
+    "batchNumber": "BATCH-725815",
+    "notes": "Direct Store Inward (No Party)",
+    "createdAt": "2026-11-29T16:12:05.8559+00:00",
+    "updatedAt": "2026-11-29T16:12:05.8559+00:00"
+  },
+  {
     "id": "d4347252-6e57-4e8a-a924-cdc43da04ad7",
     "partyId": null,
-    "partyName": "Main Store",
     "productId": "prod-1795713546498",
     "productName": "test4",
     "variantId": null,
@@ -13,8 +76,8 @@
     "sellingPrice": 810,
     "batchNumber": "BATCH-546736",
     "notes": "Direct Store Inward (No Party)",
-    "createdAt": "2026-11-26T17:19:06.736Z",
-    "updatedAt": "2026-11-26T17:19:06.736Z"
+    "createdAt": "2026-11-26T17:19:06.182785+00:00",
+    "updatedAt": "2026-11-26T17:19:06.182785+00:00"
   },
   {
     "id": "2bdcf44d-0628-4192-8955-9e6ab5d73738",
@@ -29,8 +92,24 @@
     "sellingPrice": 120,
     "batchNumber": "BATCH-301478",
     "notes": "Variant Party Stock Inward (Ram G Bhai)",
-    "createdAt": "2026-11-25T07:05:01.478Z",
-    "updatedAt": "2026-11-25T07:05:01.478Z"
+    "createdAt": "2026-11-25T07:05:01.342495+00:00",
+    "updatedAt": "2026-11-25T07:05:01.342495+00:00"
+  },
+  {
+    "id": "c7b11888-45c1-4325-bfa6-bd5a17de1e06",
+    "partyId": "6542ea1a-642d-4c12-a24d-a49b233be36b",
+    "productId": "prod-1794338422218",
+    "productName": "Kurti set",
+    "variantId": null,
+    "sku": null,
+    "inwardQuantity": 150,
+    "availableQuantity": 150,
+    "partyCostPrice": 100,
+    "sellingPrice": 810,
+    "batchNumber": "BATCH-974771",
+    "notes": "Party Stock Inward via Product Update (Party)",
+    "createdAt": "2026-11-18T19:26:14.782631+00:00",
+    "updatedAt": "2026-12-08T17:01:09.021Z"
   },
   {
     "id": "6ae25644-c55a-4bac-a5e3-9ab965d2bed5",
@@ -56,13 +135,13 @@
     "variantId": null,
     "sku": null,
     "inwardQuantity": 150,
-    "availableQuantity": 150,
+    "availableQuantity": 151,
     "partyCostPrice": 0,
     "sellingPrice": 810,
     "batchNumber": "BATCH-267457",
     "notes": "Direct Store Inward (No Party)",
     "createdAt": "2026-11-13T05:21:07.085329+00:00",
-    "updatedAt": "2026-11-13T05:21:07.085329+00:00"
+    "updatedAt": "2026-11-19T16:36:22.77+00:00"
   },
   {
     "id": "8153683b-9085-4814-b64f-22095a19f28a",
@@ -232,13 +311,13 @@
     "variantId": null,
     "sku": null,
     "inwardQuantity": 30,
-    "availableQuantity": 28,
+    "availableQuantity": 29,
     "partyCostPrice": 75,
     "sellingPrice": 255,
     "batchNumber": "BATCH-494891",
     "notes": "Party Stock Inward via Product Update (Party)",
     "createdAt": "2026-11-10T14:21:34.410082+00:00",
-    "updatedAt": "2026-11-14T13:25:09.073Z"
+    "updatedAt": "2026-11-19T16:36:22.77+00:00"
   },
   {
     "id": "51886549-e076-48b0-b2ef-452a89a0edc8",
@@ -328,13 +407,13 @@
     "variantId": null,
     "sku": null,
     "inwardQuantity": 30,
-    "availableQuantity": 30,
+    "availableQuantity": 29,
     "partyCostPrice": 60,
     "sellingPrice": 225,
     "batchNumber": "BATCH-445107",
     "notes": "Direct Store Inward (No Party)",
     "createdAt": "2026-11-02T10:14:05.237624+00:00",
-    "updatedAt": "2026-11-02T10:14:05.237624+00:00"
+    "updatedAt": "2026-12-08T14:29:07.407+00:00"
   },
   {
     "id": "9d4bd163-59fe-4fc7-a4bb-1c331a7b2919",

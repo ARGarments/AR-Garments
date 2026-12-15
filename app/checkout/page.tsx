@@ -28,6 +28,19 @@ import { useToast } from '@/context/ToastContext';
 import { calculateZoneDelivery, DEFAULT_ZONE_SETTINGS, DetectedZoneResult } from '@/lib/zoneShipping';
 import { useShippingSettings } from '@/context/ShippingSettingsContext';
 import { ZonePriceResult } from '@/lib/zonePriceMarkup';
+import {
+  FreeDeliveryTargetBanner,
+  GstInvoiceAccordion,
+  BillSummaryCard,
+  useCartProductMeta,
+  calculateCartWeightKg,
+  extractSizeFromItem,
+  loadStoredGstDetails,
+  saveStoredGstDetails,
+  WeightUnit,
+  StoredGstDetails,
+  ProductMetaEntry,
+} from '@/components/checkout/CheckoutSummaryUI';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -253,19 +266,29 @@ function SelectField({
   );
 }
 
-// ─── Order Summary ─────────────────────────────────────────────────────────────
+// ─── Order Summary (Unified for Mobile, Tablet & Desktop) ─────────────────────
 
 function OrderSummary({
   items,
+  metaMap,
   subtotal,
+  standardSubtotal,
   couponDiscount = 0,
+  couponCode,
   shipping,
   shippingReady,
   total,
+  totalWeightKg,
+  weightUnit,
+  onWeightUnitChange,
+  gstDetails,
+  onGstChange,
+  gstErrors,
   zoneResult,
-  lowMarginDeliveryTotal,
+  lowMarginDeliveryTotal = 0,
   onlineDiscountAmount = 0,
   onlineDiscountPercent = 0,
+  ctaSlot,
 }: {
   zoneResult?: DetectedZoneResult;
   items: {
@@ -280,164 +303,137 @@ function OrderSummary({
     deliveryType?: string;
     deliveryChargeAmount?: number;
     isNonReturnable?: boolean;
+    size?: string;
   }[];
+  metaMap: Record<string, ProductMetaEntry>;
   subtotal: number;
+  standardSubtotal: number;
   couponDiscount?: number;
+  couponCode?: string;
   shipping: number;
   shippingReady: boolean;
   total: number;
+  totalWeightKg: number;
+  weightUnit: WeightUnit;
+  onWeightUnitChange: (unit: WeightUnit) => void;
+  gstDetails: StoredGstDetails;
+  onGstChange: (patch: Partial<StoredGstDetails>) => void;
+  gstErrors?: { companyName?: string; gstin?: string };
   lowMarginDeliveryTotal?: number;
   onlineDiscountAmount?: number;
   onlineDiscountPercent?: number;
+  ctaSlot?: React.ReactNode;
 }) {
-  return (
-    <div className="bg-white rounded-2xl border border-[#083028]/10 shadow-sm overflow-hidden">
-      <div className="bg-[#083028] px-5 py-3.5 flex items-center gap-2">
-        <ShoppingBag size={18} className="text-[#B8860B]" />
-        <h2 className="font-semibold text-white text-sm tracking-wide uppercase">
-          Order Summary
-        </h2>
-      </div>
+  const totalTransportationCharges = shipping + (lowMarginDeliveryTotal || 0);
 
-      {/* Items */}
-      <div className="divide-y divide-[#083028]/5 max-h-72 overflow-y-auto">
-        {items.map((item) => (
-          <div key={item.id} className="flex items-center gap-3 px-5 py-3">
-            <div className="relative w-14 h-14 rounded-lg overflow-hidden border border-[#083028]/10 shrink-0 bg-[#F5F1E8]">
-              {item.image ? (
-                <Image
-                  src={item.image}
-                  alt={item.name}
-                  fill
-                  className="object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center">
-                  <Package size={20} className="text-[#083028]/30" />
-                </div>
-              )}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-[#083028] truncate">{item.name}</p>
-              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                <p className="text-xs text-[#083028]/60">Qty: {item.quantity}</p>
-                {item.hasZoneMarkup && item.zonePrice && (
-                  <span className={`inline-flex items-center text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                    (item.zonePrice.discountPercent ?? 0) > 0
-                      ? 'bg-blue-100 text-blue-700'
-                      : item.zonePrice.markupDirection === 'increase'
-                      ? 'bg-amber-100 text-amber-700'
-                      : 'bg-red-100 text-red-700'
-                  }`}>
-                    {(item.zonePrice.discountPercent ?? 0) > 0
-                      ? `${item.zonePrice.discountPercent}% OFF`
-                      : item.zonePrice.markupDirection === 'increase'
-                      ? `+${item.zonePrice.markupPercent}% Zone Markup`
-                      : `-${item.zonePrice.markupPercent}%`}
-                  </span>
-                )}
-                {item.isNonReturnable && (
-                  <span className="inline-flex items-center gap-1 text-[9px] font-black text-red-700 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded">
-                    ⚠ Non-Returnable (वापस नहीं होगा)
-                  </span>
+  return (
+    <div className="space-y-3.5">
+      {/* Free Delivery / Transportation Target Progress Banner */}
+      {zoneResult && (
+        <FreeDeliveryTargetBanner
+          eligibleAmount={standardSubtotal}
+          targetAmount={zoneResult.zone.freeDeliveryThreshold}
+          isActive={zoneResult.zone.isActive}
+          isFreeDeliveryEnabled={zoneResult.zone.isFreeDeliveryEnabled !== false}
+        />
+      )}
+
+      {/* Items Preview Cards */}
+      <div className="space-y-2.5 max-h-80 overflow-y-auto pr-0.5">
+        {items.map((item) => {
+          const sizeLabel = extractSizeFromItem(item, metaMap);
+          return (
+            <div
+              key={item.id}
+              className="rounded-2xl border border-gray-200/90 bg-white p-3 shadow-2xs flex items-start gap-3"
+            >
+              <div className="relative h-16 w-16 rounded-xl overflow-hidden border border-gray-100 shrink-0 bg-gray-50">
+                {item.image ? (
+                  <Image
+                    src={item.image}
+                    alt={item.name}
+                    fill
+                    className="object-cover object-top"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <Package size={20} className="text-[#083028]/30" />
+                  </div>
                 )}
               </div>
-            </div>
-            <div className="text-right shrink-0">
-              <p className="text-sm font-semibold text-[#083028]">
-                ₹{(item.price * item.quantity).toLocaleString('en-IN')}
-              </p>
-              {item.hasZoneMarkup && item.originalBasePrice && (
-                <p className="text-[10px] text-gray-400 line-through">
-                  ₹{(item.originalBasePrice * item.quantity).toLocaleString('en-IN')}
+
+              <div className="flex-1 min-w-0">
+                <p className="text-xs sm:text-sm font-bold text-gray-950 truncate">
+                  {item.name}
                 </p>
-              )}
+
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs sm:text-sm font-black text-gray-950">
+                    ₹{(item.price * item.quantity).toLocaleString('en-IN')}
+                  </span>
+                  {item.hasZoneMarkup && item.originalBasePrice && (
+                    <span className="text-[10px] text-gray-400 line-through">
+                      ₹{(item.originalBasePrice * item.quantity).toLocaleString('en-IN')}
+                    </span>
+                  )}
+                  {item.deliveryType === 'low_margin' ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700">
+                      📦 + Transport (Excluded)
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                      ✓ Eligible for Free Delivery
+                    </span>
+                  )}
+                  {item.isNonReturnable && (
+                    <span className="inline-flex items-center gap-1 text-[9px] font-black text-red-700 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded">
+                      ⚠ Non-Returnable
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-gray-600">
+                  <span>
+                    Qty: <strong className="font-bold text-gray-900">{item.quantity}</strong>
+                  </span>
+                  <span>
+                    Size: <strong className="font-semibold text-gray-900">{sizeLabel}</strong>
+                  </span>
+                </div>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      {/* Totals */}
-      <div className="border-t border-[#083028]/10 px-5 py-4 space-y-2.5 bg-[#FAF8F3]">
-        <div className="flex justify-between text-sm text-[#083028]/70">
-          <span>Subtotal</span>
-          <span>₹{subtotal.toLocaleString('en-IN')}</span>
-        </div>
-        {couponDiscount > 0 && (
-          <div className="flex justify-between text-sm text-green-600">
-            <span className="flex items-center gap-1">
-              <Tag size={13} /> Coupon Discount
-            </span>
-            <span>-₹{couponDiscount.toLocaleString('en-IN')}</span>
-          </div>
-        )}
-        {onlineDiscountAmount > 0 && (
-          <div className="flex justify-between text-sm text-blue-700 bg-blue-50/90 border border-blue-200 px-2.5 py-1.5 rounded-lg">
-            <span className="flex items-center gap-1.5 font-bold">
-              💳 Online Pay Discount ({onlineDiscountPercent}%)
-            </span>
-            <span className="font-extrabold">-₹{onlineDiscountAmount.toLocaleString('en-IN')}</span>
-          </div>
-        )}
-        {/* Low-margin delivery charges */}
-        {lowMarginDeliveryTotal != null && lowMarginDeliveryTotal > 0 && (
-          <div className="flex justify-between text-sm text-orange-700 bg-orange-50/60 px-2 py-1 rounded-lg">
-            <span className="flex items-center gap-1">📦 Wholesale Delivery</span>
-            <span className="font-semibold">₹{lowMarginDeliveryTotal.toLocaleString('en-IN')}</span>
-          </div>
-        )}
-        <div className="flex justify-between text-sm text-[#083028]/70">
-          <div>
-            <span>
-              {zoneResult?.baseDeliveryFee === 0 && (zoneResult?.extraTransportCharge ?? 0) > 0
-                ? 'Transport Charge'
-                : (zoneResult?.baseDeliveryFee ?? 0) > 0 && (zoneResult?.extraTransportCharge ?? 0) > 0
-                ? 'Delivery & Transport Charge'
-                : 'Delivery charge'}
-            </span>
-            {zoneResult && <p className="text-[10px] text-amber-800 font-semibold">{zoneResult.zoneLabel}</p>}
-            {shipping > 0 && zoneResult && zoneResult.baseDeliveryFee > 0 && zoneResult.extraTransportCharge > 0 ? (
-              <p className="text-[9.5px] text-gray-500">
-                (Standard ₹{zoneResult.baseDeliveryFee} + Transport ₹{zoneResult.extraTransportCharge})
-              </p>
-            ) : null}
-          </div>
-          {zoneResult?.isClosed ? (
-            <span className="text-xs font-black text-red-700 bg-red-100 border border-red-300 px-2 py-0.5 rounded">
-              CLOSED / सेवा बंद
-            </span>
-          ) : (
-            <span className={shippingReady && shipping === 0 ? 'text-green-600 font-medium' : ''}>
-              {!shippingReady ? 'Calculating…' : shipping === 0 ? 'FREE' : `₹${shipping}`}
-            </span>
-          )}
-        </div>
-        {zoneResult?.isClosed && (
-          <div className="rounded-xl border border-red-300 bg-red-50 p-2.5 text-xs text-red-800">
-            <span className="font-bold block">🚫 Delivery Unavailable in this Zone</span>
-            <span className="text-[11px] text-red-700 leading-tight block mt-0.5">
-              {zoneResult.closedMessage || 'Delivery is temporarily closed here / आपके क्षेत्र में सेवा अभी बंद है'}
-            </span>
-          </div>
-        )}
-        {shippingReady && shipping === 0 && subtotal > 0 && (
-          <p className="text-xs text-green-600 flex items-center gap-1">
-            <BadgeCheck size={12} /> Free shipping applied!
-          </p>
-        )}
-        {shippingReady && shipping > 0 && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-2 text-[10.5px] text-amber-900 leading-snug">
-            <span className="font-bold block text-amber-950">⚠️ Advance transport charge is strictly non-refundable</span>
-            <span className="text-[9.5px] text-amber-800 block mt-0.5">
-              (एडवांस ट्रांसपोर्ट चार्ज नॉन-रिफंडेबल है - ऑर्डर कैंसिल होने पर भाड़ा रिफंड नहीं होगा)
-            </span>
-          </div>
-        )}
-        <div className="border-t border-[#083028]/10 pt-2.5 flex justify-between font-bold text-[#083028]">
-          <span>Final payable</span>
-          <span className="text-lg text-[#B8860B]">₹{total.toLocaleString('en-IN')}</span>
-        </div>
-      </div>
+      {/* Collapsible GST Invoice Accordion */}
+      <GstInvoiceAccordion
+        enabled={gstDetails.enabled}
+        onToggle={(enabled) => onGstChange({ enabled })}
+        companyName={gstDetails.companyName}
+        onCompanyNameChange={(companyName) => onGstChange({ companyName })}
+        gstin={gstDetails.gstin}
+        onGstinChange={(gstin) => onGstChange({ gstin })}
+        errors={gstErrors}
+      />
+
+      {/* Bill Summary Card (Transportation Charges only — no Delivery Charges shown) */}
+      <BillSummaryCard
+        subtotal={subtotal}
+        transportationCharges={totalTransportationCharges}
+        couponDiscount={couponDiscount}
+        couponCode={couponCode}
+        onlineDiscountAmount={onlineDiscountAmount}
+        onlineDiscountPercent={onlineDiscountPercent}
+        total={total}
+        totalWeightKg={totalWeightKg}
+        weightUnit={weightUnit}
+        onWeightUnitChange={onWeightUnitChange}
+        shippingReady={shippingReady}
+        isZoneClosed={Boolean(zoneResult?.isClosed)}
+        zoneClosedMessage={zoneResult?.closedMessage}
+        ctaSlot={ctaSlot}
+      />
     </div>
   );
 }
@@ -497,7 +493,7 @@ function OrderConfirmation({
             </div>
           )}
           <div className="flex justify-between text-[#083028]/65">
-            <div><span>Delivery charge</span>{zoneResult && <p className="text-[10px] text-amber-800 font-semibold">{zoneResult.zoneLabel}</p>}</div>
+            <div><span>Transportation Charges</span>{zoneResult && <p className="text-[10px] text-amber-800 font-semibold">{zoneResult.zoneLabel}</p>}</div>
             <span className={shipping === 0 ? 'font-bold text-emerald-700' : ''}>
               {shipping === 0 ? 'FREE' : `₹${shipping.toLocaleString('en-IN')}`}
             </span>
@@ -663,6 +659,36 @@ export default function CheckoutPage() {
   const [errors, setErrors] = useState<Partial<DeliveryForm>>({});
   const [loading, setLoading] = useState(false);
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
+  const metaMap = useCartProductMeta(items);
+  const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
+  const [gstDetails, setGstDetails] = useState<StoredGstDetails>({
+    enabled: false,
+    companyName: '',
+    gstin: '',
+  });
+  const [gstErrors, setGstErrors] = useState<{ companyName?: string; gstin?: string }>({});
+
+  useEffect(() => {
+    setGstDetails(loadStoredGstDetails());
+  }, []);
+
+  const updateGstDetails = (patch: Partial<StoredGstDetails>) => {
+    setGstDetails((prev) => {
+      const next = { ...prev, ...patch };
+      saveStoredGstDetails(next);
+      return next;
+    });
+    if (patch.companyName !== undefined || patch.enabled === false) {
+      setGstErrors((prev) => ({ ...prev, companyName: undefined }));
+    }
+    if (patch.gstin !== undefined || patch.enabled === false) {
+      setGstErrors((prev) => ({ ...prev, gstin: undefined }));
+    }
+  };
+
+  const totalWeightKg = useMemo(() => {
+    return calculateCartWeightKg(checkoutItems, metaMap);
+  }, [checkoutItems, metaMap]);
 
   // ── Redirects ────────────────────────────────────────────────────────────────
 
@@ -764,9 +790,24 @@ export default function CheckoutPage() {
     if (!form.state) newErrors.state = 'Please select a state.';
     if (!/^\d{6}$/.test(form.pincode)) newErrors.pincode = 'Enter a valid 6-digit pincode.';
     setErrors(newErrors);
-    const isValid = Object.keys(newErrors).length === 0;
+
+    const nextGstErrors: { companyName?: string; gstin?: string } = {};
+    if (gstDetails.enabled) {
+      if (!gstDetails.companyName.trim()) {
+        nextGstErrors.companyName = 'Please enter Firm / Company Name.';
+      }
+      if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(gstDetails.gstin.trim())) {
+        nextGstErrors.gstin = 'Enter a valid 15-character GSTIN (e.g. 09AAAAA0000A1Z5).';
+      }
+    }
+    setGstErrors(nextGstErrors);
+
+    const isValid =
+      Object.keys(newErrors).length === 0 &&
+      !nextGstErrors.companyName &&
+      !nextGstErrors.gstin;
     if (!isValid) {
-      toast.warning('Please fill all required delivery details correctly.', { title: 'Incomplete Form' });
+      toast.warning('Please fill all required delivery and GST details correctly.', { title: 'Incomplete Form' });
     }
     return isValid;
   }
@@ -816,13 +857,23 @@ export default function CheckoutPage() {
 
     setLoading(true);
 
+    const shippingPayload = {
+      ...form,
+      ...(gstDetails.enabled && gstDetails.gstin.trim()
+        ? {
+            gstCompanyName: gstDetails.companyName.trim(),
+            gstin: gstDetails.gstin.trim().toUpperCase(),
+          }
+        : {}),
+    };
+
     const orderPayload = {
       userId: user?.id ?? 'guest-user',
       userName: user?.name || form.fullName,
       userEmail: user?.email ?? '',
-      deliveryAddress: form,
-      shippingAddress: form,
-      address: form,
+      deliveryAddress: shippingPayload,
+      shippingAddress: shippingPayload,
+      address: shippingPayload,
       paymentMethod,
       items: cartSummaryItems,
       subtotal,
@@ -845,7 +896,7 @@ export default function CheckoutPage() {
           body: JSON.stringify({
             items: items.map((item) => ({ id: item.id, quantity: item.quantity })),
             couponCode: appliedCoupon?.code,
-            shippingAddress: form,
+            shippingAddress: shippingPayload,
             expectedTotal: total,
           }),
         });
@@ -923,7 +974,7 @@ export default function CheckoutPage() {
         // ignore
       }
 
-      setOrderResult({ orderId, subtotal, discount, shipping, total });
+      setOrderResult({ orderId, subtotal, discount, shipping: shipping + lowMarginDeliveryTotal, total });
       clearCart();
       toast.success(`Order ${orderId} placed successfully! 🎉`, { title: 'Order Placed' });
     } catch (error) {
@@ -1140,17 +1191,14 @@ export default function CheckoutPage() {
                             <span className="font-semibold text-gray-900">₹{subtotal.toLocaleString('en-IN')}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span>Transport Charge (ट्रांसपोर्ट चार्ज):</span>
+                            <span>Transportation Charges (ट्रांसपोर्ट चार्ज):</span>
                             <span className="font-semibold text-gray-900">
-                              ₹{shipping.toLocaleString('en-IN')}
-                              {checkoutZoneResult.baseDeliveryFee > 0 && checkoutZoneResult.extraTransportCharge > 0
-                                ? ` (₹${checkoutZoneResult.baseDeliveryFee} standard + ₹${checkoutZoneResult.extraTransportCharge} transport)`
-                                : ''}
+                              ₹{(shipping + lowMarginDeliveryTotal).toLocaleString('en-IN')}
                             </span>
                           </div>
                           <div className="flex justify-between pt-1 border-t border-gray-100 font-bold text-[#083028]">
                             <span>Balance to Pay on Delivery (बाकी रकम COD):</span>
-                            <span className="text-emerald-800 font-black">₹{Math.max(0, total - shipping).toLocaleString('en-IN')}</span>
+                            <span className="text-emerald-800 font-black">₹{Math.max(0, total - shipping - lowMarginDeliveryTotal).toLocaleString('en-IN')}</span>
                           </div>
                         </div>
                         <div className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-red-900 text-[11px] leading-tight flex items-start gap-2">
@@ -1212,15 +1260,24 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Mobile-only order summary */}
+              {/* Mobile & Tablet Order Summary (exact same component & UI as Desktop) */}
               <div className="lg:hidden">
                 <OrderSummary
                   items={checkoutItems}
+                  metaMap={metaMap}
                   subtotal={subtotal}
+                  standardSubtotal={standardSubtotal}
                   couponDiscount={checkoutDiscount}
+                  couponCode={appliedCoupon?.code}
                   shipping={shipping}
                   shippingReady={Boolean(shippingSettings)}
                   total={total}
+                  totalWeightKg={totalWeightKg}
+                  weightUnit={weightUnit}
+                  onWeightUnitChange={setWeightUnit}
+                  gstDetails={gstDetails}
+                  onGstChange={updateGstDetails}
+                  gstErrors={gstErrors}
                   zoneResult={checkoutZoneResult}
                   lowMarginDeliveryTotal={lowMarginDeliveryTotal}
                   onlineDiscountAmount={onlineDiscountAmount}
@@ -1285,10 +1342,10 @@ export default function CheckoutPage() {
               <button
                 onClick={handlePlaceOrder}
                 disabled={loading || shippingSettingsLoading || !shippingSettings || Boolean(checkoutZoneResult.isClosed)}
-                className={`w-full rounded-2xl py-4 font-bold text-base transition-all flex items-center justify-center gap-2 shadow-lg ${
+                className={`w-full rounded-xl py-4 font-bold text-base transition-all flex items-center justify-center gap-2 shadow-md ${
                   checkoutZoneResult.isClosed
                     ? 'bg-red-700 text-white cursor-not-allowed opacity-90 shadow-red-700/20'
-                    : 'bg-[#083028] text-white hover:bg-[#083028]/90 active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed shadow-[#083028]/20'
+                    : 'bg-[#1B5E7A] text-white hover:bg-[#14495E] active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed'
                 }`}
               >
                 {loading || shippingSettingsLoading ? (
@@ -1302,7 +1359,7 @@ export default function CheckoutPage() {
                   </>
                 ) : checkoutZoneResult.isClosed ? (
                   <>
-                    <XCircle size={20} /> Delivery Closed for this Area (ऑर्डर बंद है)
+                    <XCircle size={20} /> Service Closed for this Area (ऑर्डर बंद है)
                   </>
                 ) : (
                   <>
@@ -1315,7 +1372,7 @@ export default function CheckoutPage() {
               {/* Trust badges */}
               <div className="flex flex-wrap justify-center gap-4 text-xs text-[#083028]/50 pb-2">
                 <span className="flex items-center gap-1"><BadgeCheck size={13} className="text-green-500" /> Secure Checkout</span>
-                <span className="flex items-center gap-1"><Truck size={13} /> Fast Delivery</span>
+                <span className="flex items-center gap-1"><Truck size={13} /> Reliable Transport</span>
                 <span className="flex items-center gap-1">
                   <CheckCircle2 size={13} />{' '}
                   {checkoutZoneResult.zone.isReturnEnabled !== false && (checkoutZoneResult.zone.returnWindowDays ?? 0) > 0
@@ -1325,34 +1382,29 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            {/* ── Right: Order Summary (desktop) ─────────────────────────── */}
-            <div className="hidden lg:block w-full lg:w-[360px] lg:sticky lg:top-24">
+            {/* ── Right: Order Summary (Desktop — exact same UI as Mobile & Tablet) ── */}
+            <div className="hidden lg:block w-full lg:w-[410px] lg:sticky lg:top-24">
               <OrderSummary
                 items={checkoutItems}
+                metaMap={metaMap}
                 subtotal={subtotal}
+                standardSubtotal={standardSubtotal}
                 couponDiscount={checkoutDiscount}
+                couponCode={appliedCoupon?.code}
                 shipping={shipping}
                 shippingReady={Boolean(shippingSettings)}
                 total={total}
+                totalWeightKg={totalWeightKg}
+                weightUnit={weightUnit}
+                onWeightUnitChange={setWeightUnit}
+                gstDetails={gstDetails}
+                onGstChange={updateGstDetails}
+                gstErrors={gstErrors}
                 zoneResult={checkoutZoneResult}
                 lowMarginDeliveryTotal={lowMarginDeliveryTotal}
                 onlineDiscountAmount={onlineDiscountAmount}
                 onlineDiscountPercent={zoneOnlineDiscountPercent}
               />
-
-              {/* Free shipping notice - Completely Hidden / Destroyed when Zone is OFF */}
-              {shipping > 0 && checkoutZoneResult.zone.isActive && checkoutZoneResult.amountNeededForFreeDelivery > 0 && (
-                <div className="mt-3 bg-[#B8860B]/10 border border-[#B8860B]/30 rounded-xl px-4 py-3 text-xs text-[#083028]/70 flex items-start gap-2">
-                  <Truck size={15} className="text-[#B8860B] mt-0.5 shrink-0" />
-                  <span>
-                    Add{' '}
-                    <strong className="text-[#083028]">
-                      ₹{checkoutZoneResult.amountNeededForFreeDelivery.toLocaleString('en-IN')}
-                    </strong>{' '}
-                    more to get <strong className="text-[#083028]">FREE shipping!</strong>
-                  </span>
-                </div>
-              )}
             </div>
 
           </div>

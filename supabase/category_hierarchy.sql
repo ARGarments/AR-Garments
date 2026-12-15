@@ -69,6 +69,7 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
   selected_parent_parent_id TEXT;
+  selected_grandparent_parent_id TEXT;
 BEGIN
   IF TG_OP = 'UPDATE' AND OLD.parent_id IS DISTINCT FROM NEW.parent_id THEN
     IF OLD.parent_id IS NULL AND EXISTS (
@@ -85,6 +86,10 @@ BEGIN
   END IF;
 
   IF NEW.parent_id IS NOT NULL THEN
+    IF NEW.parent_id = NEW.id THEN
+      RAISE EXCEPTION 'A category cannot be its own parent';
+    END IF;
+
     SELECT parent_id INTO selected_parent_parent_id
     FROM public.categories
     WHERE id = NEW.parent_id;
@@ -94,11 +99,17 @@ BEGIN
     END IF;
 
     IF selected_parent_parent_id IS NOT NULL THEN
-      RAISE EXCEPTION 'A subcategory cannot be nested below another subcategory';
-    END IF;
+      SELECT parent_id INTO selected_grandparent_parent_id
+      FROM public.categories
+      WHERE id = selected_parent_parent_id;
 
-    IF EXISTS (SELECT 1 FROM public.categories WHERE parent_id = NEW.id) THEN
-      RAISE EXCEPTION 'A category with subcategories cannot become a subcategory';
+      IF selected_grandparent_parent_id IS NOT NULL THEN
+        RAISE EXCEPTION 'Category hierarchy supports up to 3 levels (Parent -> Subcategory -> Child Category)';
+      END IF;
+
+      IF EXISTS (SELECT 1 FROM public.categories WHERE parent_id = NEW.id) THEN
+        RAISE EXCEPTION 'A category with child categories cannot become a level-3 category';
+      END IF;
     END IF;
   END IF;
 
@@ -119,6 +130,7 @@ DECLARE
   selected_category_parent_id TEXT;
   selected_category_name TEXT;
   selected_subcategory_parent_id TEXT;
+  selected_subcategory_grandparent_id TEXT;
 BEGIN
   IF NEW.category_id IS NULL THEN
     IF NEW.subcategory_id IS NOT NULL THEN
@@ -141,8 +153,18 @@ BEGIN
     FROM public.categories
     WHERE id = NEW.subcategory_id;
 
-    IF NOT FOUND OR selected_subcategory_parent_id IS DISTINCT FROM NEW.category_id THEN
-      RAISE EXCEPTION 'Product subcategory must belong to its selected parent category';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Selected subcategory does not exist';
+    END IF;
+
+    IF selected_subcategory_parent_id IS DISTINCT FROM NEW.category_id THEN
+      SELECT parent_id INTO selected_subcategory_grandparent_id
+      FROM public.categories
+      WHERE id = selected_subcategory_parent_id;
+
+      IF selected_subcategory_grandparent_id IS DISTINCT FROM NEW.category_id THEN
+        RAISE EXCEPTION 'Product subcategory must belong to its selected parent category';
+      END IF;
     END IF;
   END IF;
 

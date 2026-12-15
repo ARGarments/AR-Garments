@@ -12,6 +12,14 @@ export interface OrderItem {
   category?: string;
 }
 
+export interface ReturnItemSelection {
+  id: string;
+  name: string;
+  quantity: number;
+  price?: string | number;
+  image?: string;
+}
+
 export interface ShippingAddress {
   fullName: string;
   phone: string;
@@ -20,6 +28,8 @@ export interface ShippingAddress {
   city: string;
   state: string;
   pincode: string;
+  gstCompanyName?: string;
+  gstin?: string;
 }
 
 export type OrderStatus =
@@ -71,6 +81,9 @@ export interface Order {
   cancelledBy?: 'customer' | 'admin';
   returnStatus?: 'none' | 'requested' | 'approved' | 'rejected' | 'completed';
   returnReason?: string;
+  returnComments?: string;
+  returnImages?: string[];
+  returnItems?: ReturnItemSelection[];
   returnRequestedAt?: string;
   refundStatus?: RefundStatus;
   refundId?: string;

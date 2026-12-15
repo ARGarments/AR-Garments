@@ -4,6 +4,7 @@ import {
   memoryOrders,
   OrderStatus,
   RefundStatus,
+  type ReturnItemSelection,
 } from '@/lib/orders';
 import {
   RazorpayApiError,
@@ -35,6 +36,16 @@ interface StoredOrder {
 
 interface CancelOrderBody {
   reason?: unknown;
+  comments?: unknown;
+  images?: unknown;
+  selectedItems?: unknown;
+}
+
+interface ParsedCancelPayload {
+  reason: string;
+  comments: string;
+  images: string[];
+  selectedItems: ReturnItemSelection[];
 }
 
 interface RouteContext {
@@ -43,12 +54,28 @@ interface RouteContext {
   };
 }
 
-function parseCancellationReason(body: CancelOrderBody): string {
+function parseCancellationPayload(body: CancelOrderBody): ParsedCancelPayload {
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
   if (reason.length < 3 || reason.length > 250) {
-    throw new RangeError('Choose or enter a cancellation reason between 3 and 250 characters.');
+    throw new RangeError('Choose or enter a return reason between 3 and 250 characters.');
   }
-  return reason;
+  const comments = typeof body.comments === 'string' ? body.comments.trim().slice(0, 500) : '';
+  const images = Array.isArray(body.images)
+    ? (body.images as unknown[]).map((u) => String(u).trim()).filter(Boolean).slice(0, 5)
+    : [];
+  const selectedItems: ReturnItemSelection[] = Array.isArray(body.selectedItems)
+    ? (body.selectedItems as Record<string, unknown>[])
+        .map((item) => ({
+          id: String(item.id || ''),
+          name: String(item.name || 'Item'),
+          quantity: Math.max(1, Number(item.quantity) || 1),
+          ...(item.price !== undefined ? { price: item.price as string | number } : {}),
+          ...(item.image ? { image: String(item.image) } : {}),
+        }))
+        .filter((item) => item.name)
+    : [];
+
+  return { reason, comments, images, selectedItems };
 }
 
 function hasCarrierBooking(order: StoredOrder): boolean {
@@ -86,25 +113,28 @@ export async function POST(request: NextRequest, context: RouteContext) {
     );
   }
 
-  let reason: string;
+  let parsedPayload: ParsedCancelPayload;
   try {
-    reason = parseCancellationReason((await request.json()) as CancelOrderBody);
+    parsedPayload = parseCancellationPayload((await request.json()) as CancelOrderBody);
   } catch (error) {
     return NextResponse.json(
       {
         success: false,
-        error: error instanceof Error ? error.message : 'A cancellation reason is required.',
+        error: error instanceof Error ? error.message : 'A return reason is required.',
       },
       { status: 400 }
     );
   }
+
+  const { reason, comments, images, selectedItems } = parsedPayload;
+  const combinedReason = comments ? `${reason} — ${comments}`.slice(0, 250) : reason;
 
   try {
     const supabase = getServiceSupabase();
     const { data, error: findError } = await supabase
       .from('orders')
       .select(
-        'id, user_id, status, payment_method, payment_status, razorpay_payment_id, shiprocket_order_id, shiprocket_shipment_id, awb_number, cancelled_at'
+        'id, user_id, status, payment_method, payment_status, razorpay_payment_id, shiprocket_order_id, shiprocket_shipment_id, awb_number, cancelled_at, shipping_address'
       )
       .eq('id', orderId)
       .maybeSingle();
@@ -168,14 +198,34 @@ export async function POST(request: NextRequest, context: RouteContext) {
       Boolean(order.razorpay_payment_id);
     const initialRefundStatus: RefundStatus = refundRequired ? 'pending' : 'not_required';
 
+    const existingShippingAddress =
+      (data as Record<string, unknown>).shipping_address &&
+      typeof (data as Record<string, unknown>).shipping_address === 'object'
+        ? { ...((data as Record<string, unknown>).shipping_address as Record<string, unknown>) }
+        : {};
+
+    const cancelDetails = {
+      reason,
+      ...(comments ? { comments } : {}),
+      ...(images.length > 0 ? { images } : {}),
+      ...(selectedItems.length > 0 ? { items: selectedItems } : {}),
+      requestedAt: cancelledAt,
+    };
+
+    const updatedShippingAddress = {
+      ...existingShippingAddress,
+      _cancelMeta: cancelDetails,
+    };
+
     let { data: updatedData, error: updateError } = await supabase
       .from('orders')
       .update({
         status: 'Cancelled',
         cancelled_at: cancelledAt,
         cancelled_by: 'customer',
-        cancellation_reason: reason,
+        cancellation_reason: combinedReason,
         refund_status: initialRefundStatus,
+        shipping_address: updatedShippingAddress,
         updated_at: cancelledAt,
       })
       .eq('id', order.id)
@@ -194,6 +244,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         .update({
           status: 'Cancelled',
           cancelled_at: cancelledAt,
+          shipping_address: updatedShippingAddress,
           updated_at: cancelledAt,
         })
         .eq('id', order.id)
@@ -225,7 +276,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
       memoryOrder.status = 'Cancelled';
       memoryOrder.cancelledAt = cancelledAt;
       memoryOrder.cancelledBy = 'customer';
-      memoryOrder.cancellationReason = reason;
+      memoryOrder.cancellationReason = combinedReason;
+      if (comments) memoryOrder.returnComments = comments;
+      if (images.length > 0) memoryOrder.returnImages = images;
+      if (selectedItems.length > 0) memoryOrder.returnItems = selectedItems;
       memoryOrder.refundStatus = initialRefundStatus;
       memoryOrder.updatedAt = cancelledAt;
     }
@@ -301,14 +355,17 @@ export async function POST(request: NextRequest, context: RouteContext) {
       orderId: order.id,
       status: 'Cancelled',
       cancelledAt,
-      cancellationReason: reason,
+      cancellationReason: combinedReason,
+      returnComments: comments || undefined,
+      returnImages: images,
+      returnItems: selectedItems,
       refundStatus,
       refundId,
       refundedAt,
       message: refundMessage ||
         (refundRequired
-          ? 'Order cancelled. Your refund has been submitted.'
-          : 'Order cancelled successfully.'),
+          ? 'Order return/cancellation submitted. Your refund has been initiated.'
+          : 'Order return/cancellation submitted successfully.'),
     });
   } catch (error) {
     console.error('Customer order cancellation failed', {

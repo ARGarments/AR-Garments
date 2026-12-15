@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/requestAuth';
 import { getServiceSupabase } from '@/lib/supabase';
-import { memoryOrders } from '@/lib/orders';
+import { memoryOrders, type ReturnItemSelection } from '@/lib/orders';
 import { readLocalShippingSettings, resolveCanonicalZone } from '@/lib/zoneSync';
 
 export const runtime = 'nodejs';
@@ -33,9 +33,25 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
     const body = await request.json().catch(() => ({}));
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    const comments = typeof body.comments === 'string' ? body.comments.trim().slice(0, 500) : '';
+    const images: string[] = Array.isArray(body.images)
+      ? (body.images as unknown[]).map((u) => String(u).trim()).filter(Boolean).slice(0, 5)
+      : [];
+    const selectedItems: ReturnItemSelection[] = Array.isArray(body.selectedItems)
+      ? (body.selectedItems as Record<string, unknown>[])
+          .map((item) => ({
+            id: String(item.id || ''),
+            name: String(item.name || 'Item'),
+            quantity: Math.max(1, Number(item.quantity) || 1),
+            ...(item.price !== undefined ? { price: item.price as string | number } : {}),
+            ...(item.image ? { image: String(item.image) } : {}),
+          }))
+          .filter((item) => item.name)
+      : [];
+
     if (reason.length < 3) {
       return NextResponse.json(
-        { success: false, error: 'Please enter a valid return reason (at least 3 characters).' },
+        { success: false, error: 'Please select or enter a valid return reason.' },
         { status: 400 }
       );
     }
@@ -115,18 +131,46 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     const now = new Date().toISOString();
+    const combinedReason = comments ? `${reason} — ${comments}` : reason;
+    const returnDetails = {
+      reason,
+      ...(comments ? { comments } : {}),
+      ...(images.length > 0 ? { images } : {}),
+      ...(selectedItems.length > 0 ? { items: selectedItems } : {}),
+      requestedAt: now,
+    };
 
-    // 1. Update in Supabase
+    const existingShippingAddr =
+      shippingAddress && typeof shippingAddress === 'object' ? { ...shippingAddress } : {};
+    const updatedShippingAddress = {
+      ...existingShippingAddr,
+      _returnMeta: returnDetails,
+    };
+
+    // 1. Update in Supabase (try with return_details column, fall back if migration not yet run)
     try {
-      await supabase
+      const baseUpdate = {
+        return_status: 'requested',
+        return_reason: combinedReason,
+        return_requested_at: now,
+        shipping_address: updatedShippingAddress,
+        updated_at: now,
+      };
+
+      const { error: updateErr } = await supabase
         .from('orders')
         .update({
-          return_status: 'requested',
-          return_reason: reason,
-          return_requested_at: now,
-          updated_at: now,
+          ...baseUpdate,
+          return_details: returnDetails,
         })
         .eq('id', orderId);
+
+      if (updateErr) {
+        await supabase
+          .from('orders')
+          .update(baseUpdate)
+          .eq('id', orderId);
+      }
     } catch (dbErr) {
       console.warn('Supabase update notice for return:', dbErr);
     }
@@ -135,6 +179,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (memOrder) {
       memOrder.returnStatus = 'requested';
       memOrder.returnReason = reason;
+      if (comments) memOrder.returnComments = comments;
+      if (images.length > 0) memOrder.returnImages = images;
+      if (selectedItems.length > 0) memOrder.returnItems = selectedItems;
       memOrder.returnRequestedAt = now;
       memOrder.updatedAt = now;
     }
@@ -144,6 +191,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
       message: 'Return request submitted successfully. Our team will verify and process it shortly.',
       returnStatus: 'requested',
       returnReason: reason,
+      returnComments: comments || undefined,
+      returnImages: images,
+      returnItems: selectedItems,
       returnRequestedAt: now,
     });
   } catch (err) {

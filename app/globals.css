@@ -237,3 +237,50 @@
     }
   }
 }
+
+/* Single-color (#D4AF37) concentric rounded animated border ring with clean gap around #083028 pill */
+@keyframes wholesale-ring-spin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.wholesale-ring-outer {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 9999px;
+  background-color: rgba(212, 175, 55, 0.24);
+  padding: 2px;
+}
+
+@media (min-width: 640px) {
+  .wholesale-ring-outer {
+    padding: 2.5px;
+  }
+}
+
+.wholesale-ring-outer::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  aspect-ratio: 1 / 1;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 40deg,
+    #D4AF37 65deg 155deg,
+    transparent 180deg 220deg,
+    #D4AF37 245deg 335deg,
+    transparent 360deg
+  );
+  animation: wholesale-ring-spin 2.2s linear infinite;
+  pointer-events: none;
+  will-change: transform;
+}

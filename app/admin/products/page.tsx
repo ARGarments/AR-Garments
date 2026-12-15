@@ -733,15 +733,21 @@ export default function AdminProductsPage() {
       }
     } catch {}
 
+    const rawSubId = p.subcategoryId || (p as any).subcategory_id || '';
+    const subNode = rawSubId ? categoryOptions.find((c) => c.id === rawSubId) : undefined;
+    const midNode = subNode?.parentId ? categoryOptions.find((c) => c.id === subNode.parentId) : undefined;
+    const resolvedCategoryId = p.categoryId
+      || (midNode && !midNode.parentId ? midNode.id : undefined)
+      || (subNode && !midNode ? subNode.parentId : undefined)
+      || categoryOptions.find((c) => !c.parentId && c.name === p.category)?.id
+      || '';
+
     setFormData({
       id: p.id,
       name: p.name || '',
       category: p.category || 'Sarees',
-      categoryId: p.categoryId
-        || (p.subcategoryId ? categoryOptions.find((c) => c.id === p.subcategoryId)?.parentId : '')
-        || categoryOptions.find((c) => !c.parentId && c.name === p.category)?.id
-        || '',
-      subcategoryId: p.subcategoryId || (p as any).subcategory_id || '',
+      categoryId: resolvedCategoryId,
+      subcategoryId: rawSubId,
       brand: p.brand || 'AR Garment',
       description: p.description || '',
       image: p.image || (existingImages[0] ?? ''),
@@ -1299,38 +1305,82 @@ export default function AdminProductsPage() {
               </select>
             </div>
 
-            {/* Subcategory */}
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-gray-700">
-                  Subcategory {categoryOptions.filter((c) => c.parentId === formData.categoryId).length > 0 ? <span className="text-red-500">*</span> : <span className="text-gray-400 font-normal">(Optional)</span>}
-                </label>
-                {formData.categoryId && (
-                  <span className="text-[10px] text-gray-400">
-                    {categoryOptions.filter((c) => c.parentId === formData.categoryId).length} subcategories available
-                  </span>
-                )}
-              </div>
-              <select
-                value={formData.subcategoryId}
-                onChange={(e) => setFormData({ ...formData, subcategoryId: e.target.value })}
-                disabled={!formData.categoryId}
-                className="w-full px-3.5 py-2.5 bg-gray-50/50 border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#083028] focus:bg-white transition disabled:opacity-50"
-              >
-                <option value="">
-                  {formData.categoryId
-                    ? categoryOptions.filter((c) => c.parentId === formData.categoryId).length > 0
-                      ? 'Select subcategory'
-                      : 'No subcategories under this parent'
-                    : 'Select parent category first'}
-                </option>
-                {categoryOptions
-                  .filter((c) => c.parentId === formData.categoryId)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-              </select>
-            </div>
+            {/* Subcategory (Level 2) + Optional Child / Brand Category (Level 3) */}
+            {(() => {
+              const level2Options = categoryOptions.filter((c) => c.parentId === formData.categoryId);
+              const currentSub = formData.subcategoryId
+                ? categoryOptions.find((c) => c.id === formData.subcategoryId)
+                : undefined;
+              const isCurrentLevel3 = Boolean(
+                currentSub && currentSub.parentId && currentSub.parentId !== formData.categoryId
+              );
+              const selectedLevel2Id = isCurrentLevel3
+                ? currentSub!.parentId || ''
+                : currentSub?.parentId === formData.categoryId
+                ? currentSub.id
+                : '';
+              const level3Options = selectedLevel2Id
+                ? categoryOptions.filter((c) => c.parentId === selectedLevel2Id)
+                : [];
+              const selectedLevel3Id = isCurrentLevel3 ? currentSub!.id : '';
+
+              return (
+                <>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-gray-700">
+                        Subcategory {level2Options.length > 0 ? <span className="text-red-500">*</span> : <span className="text-gray-400 font-normal">(Optional)</span>}
+                      </label>
+                      {formData.categoryId && (
+                        <span className="text-[10px] text-gray-400">
+                          {level2Options.length} subcategories available
+                        </span>
+                      )}
+                    </div>
+                    <select
+                      value={selectedLevel2Id}
+                      onChange={(e) => setFormData({ ...formData, subcategoryId: e.target.value })}
+                      disabled={!formData.categoryId}
+                      className="w-full px-3.5 py-2.5 bg-gray-50/50 border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#083028] focus:bg-white transition disabled:opacity-50"
+                    >
+                      <option value="">
+                        {formData.categoryId
+                          ? level2Options.length > 0
+                            ? 'Select subcategory'
+                            : 'No subcategories under this parent'
+                          : 'Select parent category first'}
+                      </option>
+                      {level2Options.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {level3Options.length > 0 && (
+                    <div className="sm:col-span-2">
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold text-gray-700">
+                          Brand / Sub-Type <span className="text-gray-400 font-normal">(Optional — under {level2Options.find((s) => s.id === selectedLevel2Id)?.name})</span>
+                        </label>
+                        <span className="text-[10px] text-indigo-600 font-semibold">
+                          {level3Options.length} options available
+                        </span>
+                      </div>
+                      <select
+                        value={selectedLevel3Id}
+                        onChange={(e) => setFormData({ ...formData, subcategoryId: e.target.value || selectedLevel2Id })}
+                        className="w-full px-3.5 py-2.5 bg-indigo-50/30 border border-indigo-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
+                      >
+                        <option value="">All under {level2Options.find((s) => s.id === selectedLevel2Id)?.name}</option>
+                        {level3Options.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {/* Brand */}
             <div>

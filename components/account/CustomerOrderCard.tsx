@@ -164,7 +164,7 @@ function OrderItems({ items }: { items: OrderItem[] }) {
   );
 }
 
-function OrderTotals({ order }: { order: Order }) {
+export function OrderTotals({ order }: { order: Order }) {
   return (
     <div className="space-y-2 rounded-2xl border border-gray-200 bg-gray-50/70 px-4 py-3 text-xs">
       <div className="flex justify-between gap-4 text-gray-600">

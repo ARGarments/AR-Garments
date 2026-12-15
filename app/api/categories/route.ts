@@ -62,6 +62,15 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+function sortCategories<T extends { sortOrder: number; name: string }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const aOrder = a.sortOrder > 0 ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+    const bOrder = b.sortOrder > 0 ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+    if (aOrder !== bOrder) return aOrder - bOrder;
+    return a.name.localeCompare(b.name);
+  });
+}
+
 function createTree(categories: Category[]): Category[] {
   const childrenByParent = new Map<string, Category[]>();
   for (const category of categories) {
@@ -71,14 +80,19 @@ function createTree(categories: Category[]): Category[] {
     childrenByParent.set(category.parentId, children);
   }
 
-  return categories
-    .filter((category) => !category.parentId)
-    .map((category) => ({
+  const attachChildren = (category: Category, depth = 1): Category => {
+    const rawChildren = sortCategories(childrenByParent.get(category.id) || []);
+    return {
       ...category,
-      children: (childrenByParent.get(category.id) || []).sort(
-        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
-      ),
-    }));
+      children: depth < 3
+        ? rawChildren.map((child) => attachChildren(child, depth + 1))
+        : rawChildren.map((child) => ({ ...child, children: [] })),
+    };
+  };
+
+  return sortCategories(categories.filter((category) => !category.parentId)).map((root) =>
+    attachChildren(root, 1)
+  );
 }
 
 function categoryPayload(body: Record<string, unknown>) {
@@ -118,7 +132,21 @@ async function validateParent(parentId: string | null, categoryId?: string): Pro
       return 'Run supabase/category_hierarchy.sql before creating subcategories.';
     }
     if (error || !data) return 'The selected parent category does not exist.';
-    if (data.parent_id) return 'Subcategories can only be created under a parent category.';
+
+    // Allow up to 3 levels: Level 1 (Root) -> Level 2 (Subcategory) -> Level 3 (Child / Brand Category)
+    if (data.parent_id) {
+      const { data: grandParent, error: gpError } = await supabase
+        .from('categories')
+        .select('id, parent_id')
+        .eq('id', data.parent_id)
+        .single();
+      if (gpError || !grandParent) {
+        return 'The parent of the selected subcategory does not exist.';
+      }
+      if (grandParent.parent_id) {
+        return 'Category hierarchy supports up to 3 levels (Parent -> Subcategory -> Child Category).';
+      }
+    }
   }
 
   if (categoryId) {
@@ -132,13 +160,34 @@ async function validateParent(parentId: string | null, categoryId?: string): Pro
     }
     if (currentError || !current) return 'Category not found.';
 
-    const { count, error: countError } = await supabase
+    const { data: childrenRows, error: countError } = await supabase
       .from('categories')
-      .select('id', { count: 'exact', head: true })
+      .select('id')
       .eq('parent_id', categoryId);
     if (countError) return countError.message;
-    if ((count || 0) > 0 && parentId) {
-      return 'A category with subcategories cannot become a subcategory.';
+
+    const childIds = (childrenRows || []).map((c) => String(c.id));
+    if (parentId && childIds.includes(parentId)) {
+      return 'A category cannot be moved under its own subcategory.';
+    }
+
+    if (parentId && childIds.length > 0) {
+      // Check depth: if moving under a Level-2 parent or if this category already has grandchildren, reject >3 levels
+      const { data: targetParent } = await supabase
+        .from('categories')
+        .select('parent_id')
+        .eq('id', parentId)
+        .single();
+      if (targetParent?.parent_id) {
+        return 'A category with subcategories cannot become a level-3 child category.';
+      }
+      const { count: grandChildCount } = await supabase
+        .from('categories')
+        .select('id', { count: 'exact', head: true })
+        .in('parent_id', childIds);
+      if ((grandChildCount || 0) > 0) {
+        return 'A category with nested child categories cannot be nested deeper.';
+      }
     }
 
     const placementChanged = (current.parent_id || null) !== parentId;
@@ -158,8 +207,98 @@ async function validateParent(parentId: string | null, categoryId?: string): Pro
   return null;
 }
 
-function databaseError(error: { message?: string; code?: string } | null, action: string) {
+async function ensureUniqueChildSlug(
+  supabase: ReturnType<typeof getServiceSupabase>,
+  desiredSlug: string,
+  parentSlugOrName: string,
+  excludeId?: string
+): Promise<string> {
+  const { data: rows } = await supabase.from('categories').select('id, slug');
+  const taken = new Set(
+    (rows || [])
+      .filter((r) => !excludeId || String(r.id) !== excludeId)
+      .map((r) => String(r.slug || '').toLowerCase())
+      .filter(Boolean)
+  );
+
+  const base = desiredSlug || 'category';
+  if (!taken.has(base.toLowerCase())) return base;
+
+  const prefix = slugify(parentSlugOrName);
+  if (prefix) {
+    const scoped = `${prefix}-${base}`;
+    if (!taken.has(scoped.toLowerCase())) return scoped;
+  }
+
+  let n = 2;
+  while (taken.has(`${base}-${n}`.toLowerCase())) {
+    n += 1;
+  }
+  return `${base}-${n}`;
+}
+
+async function checkSiblingNameConflict(
+  supabase: ReturnType<typeof getServiceSupabase>,
+  name: string,
+  parentId: string | null,
+  excludeId?: string
+): Promise<string | null> {
+  const { data: matches } = await supabase
+    .from('categories')
+    .select('id, name, parent_id')
+    .ilike('name', name.trim());
+
+  const conflict = (matches || []).find(
+    (row) =>
+      (!excludeId || String(row.id) !== excludeId) &&
+      (row.parent_id ? String(row.parent_id) : null) === (parentId || null) &&
+      String(row.name || '').trim().toLowerCase() === name.trim().toLowerCase()
+  );
+
+  if (conflict) {
+    return `A category named "${name.trim()}" already exists under this section.`;
+  }
+  return null;
+}
+
+async function databaseError(
+  error: { message?: string; code?: string; details?: string } | null,
+  action: string,
+  attemptedName?: string
+) {
   if (error?.code === '23505') {
+    if (attemptedName) {
+      try {
+        const supabase = getServiceSupabase();
+        const { data: existing } = await supabase
+          .from('categories')
+          .select('id, name, parent_id')
+          .ilike('name', attemptedName.trim())
+          .maybeSingle();
+
+        if (existing) {
+          let locationLabel = 'Root Categories';
+          if (existing.parent_id) {
+            const { data: parentRow } = await supabase
+              .from('categories')
+              .select('name')
+              .eq('id', existing.parent_id)
+              .maybeSingle();
+            if (parentRow?.name) {
+              locationLabel = `"${parentRow.name}"`;
+            }
+          }
+          return NextResponse.json(
+            {
+              error: `"${existing.name}" already exists under ${locationLabel}. Run supabase/allow_duplicate_child_names.sql in Supabase SQL Editor if you want to reuse the same Brand / Subcategory name across different categories.`,
+            },
+            { status: 409, headers: NO_STORE_HEADERS }
+          );
+        }
+      } catch {
+        // fallback below
+      }
+    }
     return NextResponse.json(
       { error: 'A category with this name or slug already exists.' },
       { status: 409, headers: NO_STORE_HEADERS }
@@ -199,7 +338,7 @@ export async function GET(request: NextRequest) {
   }
   if (error) return databaseError(error, 'load');
 
-  const categories = ((data || []) as unknown as CategoryRow[]).map(mapDbCategory);
+  const categories = sortCategories(((data || []) as unknown as CategoryRow[]).map(mapDbCategory));
   return NextResponse.json(tree ? createTree(categories) : categories, {
     headers: activeOnly ? PUBLIC_CACHE_HEADERS : NO_STORE_HEADERS,
   });
@@ -215,6 +354,12 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = getServiceSupabase();
+    const siblingConflict = await checkSiblingNameConflict(supabase, payload.name, payload.parent_id);
+    if (siblingConflict) {
+      return NextResponse.json({ error: siblingConflict }, { status: 409, headers: NO_STORE_HEADERS });
+    }
+    payload.slug = await ensureUniqueChildSlug(supabase, payload.slug, payload.parent_id ? 'sub' : '');
+
     const { data, error } = await supabase
       .from('categories')
       .insert({ id: `cat-${crypto.randomUUID()}`, ...payload })
@@ -228,21 +373,31 @@ export async function POST(request: NextRequest) {
         .insert({ id: `cat-${crypto.randomUUID()}`, ...legacyPayload })
         .select(LEGACY_CATEGORY_COLUMNS)
         .single();
-      if (legacyError || !legacyData) return databaseError(legacyError, 'create');
+      if (legacyError || !legacyData) return await databaseError(legacyError, 'create', payload.name);
+      revalidatePath('/');
       revalidatePath('/category');
       return NextResponse.json(mapDbCategory(legacyData), { status: 201, headers: NO_STORE_HEADERS });
     }
-    if (error || !data) return databaseError(error, 'create');
+    if (error || !data) return await databaseError(error, 'create', payload.name);
 
-    // Batch insert subcategories if provided when creating a parent category
-    if (Array.isArray(body.subcategories) && body.subcategories.length > 0 && !payload.parent_id) {
-      const parentId = String(data.id);
-      const subcategoryInserts = body.subcategories
-        .filter((sc: any) => typeof sc === 'object' && sc && sc.name && String(sc.name).trim())
-        .map((sc: any, index: number) => {
+    // Batch insert direct child subcategories (works for both Level 1 Parents and Level 2 Subcategories)
+    if (Array.isArray(body.subcategories) && body.subcategories.length > 0) {
+      const createdParentId = String(data.id);
+      const subcategoryInserts: Array<Record<string, unknown>> = [];
+      for (let index = 0; index < body.subcategories.length; index++) {
+        const sc = body.subcategories[index];
+        if (typeof sc === 'object' && sc && sc.name && String(sc.name).trim()) {
           const subName = String(sc.name).trim();
-          const subSlug = slugify(String(sc.slug || subName));
-          return {
+          const subConflict = await checkSiblingNameConflict(supabase, subName, createdParentId);
+          if (subConflict) {
+            return NextResponse.json({ error: subConflict }, { status: 409, headers: NO_STORE_HEADERS });
+          }
+          const subSlug = await ensureUniqueChildSlug(
+            supabase,
+            slugify(String(sc.slug || subName)),
+            payload.slug || payload.name
+          );
+          subcategoryInserts.push({
             id: `cat-${crypto.randomUUID()}`,
             name: subName,
             slug: subSlug,
@@ -250,15 +405,24 @@ export async function POST(request: NextRequest) {
             image: typeof sc.image === 'string' ? sc.image.trim() : '',
             sort_order: Number.isFinite(Number(sc.sortOrder)) ? Number(sc.sortOrder) : index + 1,
             active: sc.active === undefined ? true : Boolean(sc.active),
-            parent_id: parentId,
-          };
-        });
+            parent_id: createdParentId,
+          });
+        }
+      }
 
       if (subcategoryInserts.length > 0) {
-        await supabase.from('categories').insert(subcategoryInserts);
+        const { error: childInsertErr } = await supabase.from('categories').insert(subcategoryInserts);
+        if (childInsertErr) {
+          return await databaseError(
+            childInsertErr,
+            'create child subcategories for',
+            String(subcategoryInserts[0].name || '')
+          );
+        }
       }
     }
 
+    revalidatePath('/');
     revalidatePath('/category');
     return NextResponse.json(mapDbCategory(data), { status: 201, headers: NO_STORE_HEADERS });
   } catch (error) {
@@ -282,6 +446,12 @@ export async function PUT(request: NextRequest) {
     }
 
     const supabase = getServiceSupabase();
+    const siblingConflict = await checkSiblingNameConflict(supabase, payload.name, payload.parent_id, id);
+    if (siblingConflict) {
+      return NextResponse.json({ error: siblingConflict }, { status: 409, headers: NO_STORE_HEADERS });
+    }
+    payload.slug = await ensureUniqueChildSlug(supabase, payload.slug, payload.parent_id ? 'sub' : '', id);
+
     const { data, error } = await supabase
       .from('categories')
       .update({ ...payload, updated_at: new Date().toISOString() })
@@ -297,41 +467,65 @@ export async function PUT(request: NextRequest) {
         .eq('id', id)
         .select(LEGACY_CATEGORY_COLUMNS)
         .single();
-      if (legacyError || !legacyData) return databaseError(legacyError, 'update');
+      if (legacyError || !legacyData) return await databaseError(legacyError, 'update', payload.name);
+      revalidatePath('/');
       revalidatePath('/category');
       return NextResponse.json(mapDbCategory(legacyData), { headers: NO_STORE_HEADERS });
     }
-    if (error || !data) return databaseError(error, 'update');
+    if (error || !data) return await databaseError(error, 'update', payload.name);
 
-    // Batch update and insert subcategories if provided when editing a parent category
-    if (Array.isArray(body.subcategories) && !payload.parent_id) {
-      // 1. Update existing subcategories that have an id
-      for (const sc of body.subcategories) {
+    // Batch update and insert direct child subcategories (for both Level 1 Parents and Level 2 Subcategories)
+    if (Array.isArray(body.subcategories)) {
+      // 1. Update existing child categories that have an id
+      for (let index = 0; index < body.subcategories.length; index++) {
+        const sc = body.subcategories[index];
         if (sc && sc.id && sc.name && String(sc.name).trim()) {
           const subName = String(sc.name).trim();
-          const subSlug = slugify(String(sc.slug || subName));
-          await supabase
+          const subConflict = await checkSiblingNameConflict(supabase, subName, id, String(sc.id));
+          if (subConflict) {
+            return NextResponse.json({ error: subConflict }, { status: 409, headers: NO_STORE_HEADERS });
+          }
+          const subSlug = await ensureUniqueChildSlug(
+            supabase,
+            slugify(String(sc.slug || subName)),
+            payload.slug || payload.name,
+            String(sc.id)
+          );
+          const { error: childUpdateErr } = await supabase
             .from('categories')
             .update({
               name: subName,
               slug: subSlug,
               description: typeof sc.description === 'string' ? sc.description.trim() : '',
               image: typeof sc.image === 'string' ? sc.image.trim() : '',
+              sort_order: Number.isFinite(Number(sc.sortOrder)) ? Number(sc.sortOrder) : index + 1,
               active: sc.active === undefined ? true : Boolean(sc.active),
               updated_at: new Date().toISOString(),
             })
             .eq('id', sc.id)
             .eq('parent_id', id);
+          if (childUpdateErr) {
+            return await databaseError(childUpdateErr, 'update child subcategory for', subName);
+          }
         }
       }
 
-      // 2. Insert any new subcategories (no id)
-      const subcategoryInserts = body.subcategories
-        .filter((sc: any) => typeof sc === 'object' && sc && sc.name && String(sc.name).trim() && !sc.id)
-        .map((sc: any, index: number) => {
+      // 2. Insert any new child categories (no id)
+      const subcategoryInserts: Array<Record<string, unknown>> = [];
+      for (let index = 0; index < body.subcategories.length; index++) {
+        const sc = body.subcategories[index];
+        if (typeof sc === 'object' && sc && sc.name && String(sc.name).trim() && !sc.id) {
           const subName = String(sc.name).trim();
-          const subSlug = slugify(String(sc.slug || subName));
-          return {
+          const subConflict = await checkSiblingNameConflict(supabase, subName, id);
+          if (subConflict) {
+            return NextResponse.json({ error: subConflict }, { status: 409, headers: NO_STORE_HEADERS });
+          }
+          const subSlug = await ensureUniqueChildSlug(
+            supabase,
+            slugify(String(sc.slug || subName)),
+            payload.slug || payload.name
+          );
+          subcategoryInserts.push({
             id: `cat-${crypto.randomUUID()}`,
             name: subName,
             slug: subSlug,
@@ -340,15 +534,23 @@ export async function PUT(request: NextRequest) {
             sort_order: Number.isFinite(Number(sc.sortOrder)) ? Number(sc.sortOrder) : index + 1,
             active: sc.active === undefined ? true : Boolean(sc.active),
             parent_id: id,
-          };
-        });
+          });
+        }
+      }
 
       if (subcategoryInserts.length > 0) {
-        await supabase.from('categories').insert(subcategoryInserts);
+        const { error: childInsertErr } = await supabase.from('categories').insert(subcategoryInserts);
+        if (childInsertErr) {
+          return await databaseError(
+            childInsertErr,
+            'create child subcategories for',
+            String(subcategoryInserts[0].name || '')
+          );
+        }
       }
     }
 
-    // 3. Delete any subcategories explicitly removed by admin
+    // 3. Delete any direct child categories explicitly removed by admin
     if (Array.isArray(body.deletedSubcategoryIds) && body.deletedSubcategoryIds.length > 0) {
       await supabase
         .from('categories')
@@ -365,10 +567,44 @@ export async function PUT(request: NextRequest) {
       if (productError) return databaseError(productError, 'synchronize products for');
     }
 
+    revalidatePath('/');
     revalidatePath('/category');
     return NextResponse.json(mapDbCategory(data), { headers: NO_STORE_HEADERS });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Invalid category data.';
+    return NextResponse.json({ error: message }, { status: 400, headers: NO_STORE_HEADERS });
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const body = (await request.json()) as Record<string, unknown>;
+    const items = Array.isArray(body.items) ? body.items : [body];
+    const supabase = getServiceSupabase();
+
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const itemObj = item as Record<string, unknown>;
+      const id = typeof itemObj.id === 'string' ? itemObj.id.trim() : '';
+      if (!id) continue;
+
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (itemObj.sortOrder !== undefined && Number.isFinite(Number(itemObj.sortOrder))) {
+        patch.sort_order = Math.max(0, Math.floor(Number(itemObj.sortOrder)));
+      }
+      if (itemObj.active !== undefined) {
+        patch.active = Boolean(itemObj.active);
+      }
+
+      const { error } = await supabase.from('categories').update(patch).eq('id', id);
+      if (error) return databaseError(error, 'update order for');
+    }
+
+    revalidatePath('/');
+    revalidatePath('/category');
+    return NextResponse.json({ success: true }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid update payload.';
     return NextResponse.json({ error: message }, { status: 400, headers: NO_STORE_HEADERS });
   }
 }

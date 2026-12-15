@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import AdminGuard from '@/components/admin/AdminGuard';
 import AdminSidebar from '@/components/admin/AdminSidebar';
+import AdminNotificationBell from '@/components/admin/AdminNotificationBell';
 
 export default function AdminLayoutClient({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -25,6 +26,7 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
               <h1 className="text-sm font-semibold text-gray-800 hidden lg:block">AR Garment Admin</h1>
             </div>
             <div className="flex items-center gap-3">
+              <AdminNotificationBell />
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-[#083028] flex items-center justify-center">
                   <span className="text-white text-xs font-bold">A</span>

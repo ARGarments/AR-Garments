@@ -9,6 +9,8 @@ import { Product } from '@/lib/adminData';
 import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { fetchJson } from '@/lib/clientRequest';
+import { getProductPath } from '@/lib/productSlug';
+import { SoldOutImageOverlay, OutOfStockCardActions } from '@/components/OutOfStockCardParts';
 
 export default function NewArrivals() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -28,6 +30,11 @@ export default function NewArrivals() {
           numericPrice: d.numeric_price as number,
           category: d.category as string,
           image: d.image as string,
+          stock: typeof d.effective_stock === 'number'
+            ? d.effective_stock
+            : typeof d.stock === 'number'
+            ? d.stock
+            : 0,
           active: d.active as boolean,
           isNewArrival: d.is_new_arrival as boolean,
           isBestSeller: d.is_best_seller as boolean,
@@ -64,19 +71,21 @@ export default function NewArrivals() {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
           {activeProducts.map((product) => {
             const wishlisted = isInWishlist(product.id);
+            const isOutOfStock = typeof product.stock === 'number' && product.stock <= 0;
             return (
               <div
                 key={product.id}
                 className="premium-card group bg-white border border-gray-200 rounded-xl sm:rounded-2xl overflow-hidden flex flex-col justify-between"
               >
                 {/* Image area */}
-                <div className="relative bg-[#EDE8DF] h-[170px] sm:h-[200px] md:h-[220px]">
-                  <Link href={`/product/${product.id}`} className="block w-full h-full">
+                <div className="relative bg-white w-full aspect-square px-3.5 py-1.5 sm:px-4 sm:py-2 overflow-hidden">
+                  <Link href={getProductPath({ id: product.id, name: product.name })} className="relative block w-full h-full">
+                    {isOutOfStock && <SoldOutImageOverlay />}
                     <Image
                       src={product.image}
                       alt={product.name}
                       fill
-                      className="premium-image object-cover object-top"
+                      className={`object-contain object-center ${isOutOfStock ? 'grayscale-[25%] brightness-95' : ''}`}
                       sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
                     />
                   </Link>
@@ -104,41 +113,49 @@ export default function NewArrivals() {
                 {/* Info */}
                 <div className="p-2.5 sm:p-4 flex flex-col justify-between flex-1">
                   <div>
-                    <Link href={`/product/${product.id}`} className="block">
+                    <Link href={getProductPath({ id: product.id, name: product.name })} className="block">
                       <h3 className="font-bold text-gray-900 text-xs sm:text-sm md:text-base leading-snug mb-1 line-clamp-2 hover:text-[#083028] transition-colors">{product.name}</h3>
                     </Link>
                     <p className="text-xs sm:text-sm md:text-base font-bold text-[#083028] mb-2 sm:mb-3">{product.price}</p>
                   </div>
                   {/* Action buttons */}
-                  <div className="flex flex-col gap-1.5 sm:gap-2">
-                    <button
-                      onClick={() => {
-                        addToCart(product, 1);
-                        setAddedIds((prev) => ({ ...prev, [product.id]: true }));
-                        setTimeout(() => {
-                          setAddedIds((prev) => ({ ...prev, [product.id]: false }));
-                        }, 1500);
-                      }}
-                      className={`premium-button w-full border py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs md:text-sm font-medium transition-all duration-200 flex items-center justify-center gap-1.5 ${
-                        addedIds[product.id]
-                          ? 'bg-[#083028] text-white border-[#083028]'
-                          : 'border-gray-300 bg-[#F5F1E8] hover:bg-[#083028] hover:text-white hover:border-[#083028] text-gray-700'
-                      }`}
-                    >
-                      <ShoppingCart size={13} strokeWidth={1.5} />
-                      {addedIds[product.id] ? 'Added ✓' : 'Add to Cart'}
-                    </button>
-                    <button
-                      onClick={() => {
-                        addToCart(product, 1);
-                        router.push('/cart');
-                      }}
-                      className="premium-button w-full bg-[#083028] hover:bg-[#051e19] hover:shadow-md text-white py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs md:text-sm font-medium transition-all duration-200 flex items-center justify-center gap-1.5 shadow-xs"
-                    >
-                      <CreditCard size={13} strokeWidth={1.5} />
-                      Buy Now
-                    </button>
-                  </div>
+                  {isOutOfStock ? (
+                    <OutOfStockCardActions
+                      productId={product.id}
+                      productName={product.name}
+                      productImage={product.image}
+                    />
+                  ) : (
+                    <div className="flex flex-col gap-1.5 sm:gap-2">
+                      <button
+                        onClick={() => {
+                          addToCart(product, 1);
+                          setAddedIds((prev) => ({ ...prev, [product.id]: true }));
+                          setTimeout(() => {
+                            setAddedIds((prev) => ({ ...prev, [product.id]: false }));
+                          }, 1500);
+                        }}
+                        className={`premium-button w-full border py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs md:text-sm font-medium transition-all duration-200 flex items-center justify-center gap-1.5 ${
+                          addedIds[product.id]
+                            ? 'bg-[#083028] text-white border-[#083028]'
+                            : 'border-gray-300 bg-[#F5F1E8] hover:bg-[#083028] hover:text-white hover:border-[#083028] text-gray-700'
+                        }`}
+                      >
+                        <ShoppingCart size={13} strokeWidth={1.5} />
+                        {addedIds[product.id] ? 'Added ✓' : 'Add to Cart'}
+                      </button>
+                      <button
+                        onClick={() => {
+                          addToCart(product, 1);
+                          router.push('/cart');
+                        }}
+                        className="premium-button w-full bg-[#083028] hover:bg-[#051e19] hover:shadow-md text-white py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs md:text-sm font-medium transition-all duration-200 flex items-center justify-center gap-1.5 shadow-xs"
+                      >
+                        <CreditCard size={13} strokeWidth={1.5} />
+                        Buy Now
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );

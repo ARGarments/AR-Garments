@@ -208,8 +208,16 @@ export default function OrderInvoiceModal({
                   <span>•</span>
                   <span><strong>Email:</strong> {order.userEmail || '—'}</span>
                 </div>
+                {address.gstCompanyName && (
+                  <p className="text-[10px] font-semibold text-gray-800 mt-0.5">
+                    <strong>Firm Name:</strong> {address.gstCompanyName}
+                  </p>
+                )}
                 <p className="text-[10px] text-gray-600 mt-0.5">
-                  <strong>Buyer GSTIN:</strong> <span className="font-mono text-gray-800">Unregistered / Consumer</span>
+                  <strong>Buyer GSTIN:</strong>{' '}
+                  <span className="font-mono text-gray-800">
+                    {address.gstin ? address.gstin : 'Unregistered / Consumer'}
+                  </span>
                 </p>
               </div>
 

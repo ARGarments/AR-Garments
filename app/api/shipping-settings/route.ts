@@ -10,6 +10,7 @@ import {
   writeLocalShippingSettings,
   syncSingleZoneActive,
   resolveCanonicalZone,
+  getMergedShippingSettings,
 } from '@/lib/zoneSync';
 
 export const dynamic = 'force-dynamic';
@@ -26,98 +27,7 @@ const NO_STORE_HEADERS = {
 // GET /api/shipping-settings — Returns all 3 zone configurations
 export async function GET(): Promise<NextResponse> {
   try {
-    const localSettings = readLocalShippingSettings();
-    const supabase = getServiceSupabase();
-
-    const { data, error } = await supabase
-      .from('zone_shipping_settings')
-      .select('*')
-      .order('sort_order', { ascending: true });
-
-    if (error || !data || data.length === 0) {
-      return NextResponse.json(localSettings, { headers: NO_STORE_HEADERS });
-    }
-
-    const mapped: ZoneShippingSetting[] = data.map((row: Record<string, unknown>, idx: number) => {
-      const canonical = resolveCanonicalZone(String(row.id || row.zone_name || ''));
-      const localMatch = localSettings.find(
-        (l) => l.id === row.id || (canonical && resolveCanonicalZone(l.id)?.shippingId === canonical.shippingId)
-      ) || localSettings[idx];
-
-      // Prefer localMatch if it has been updated by admin more recently than or equal to DB row
-      const preferLocal = Boolean(
-        localMatch?.updatedAt &&
-        (!row.updated_at || new Date(localMatch.updatedAt).getTime() >= new Date(String(row.updated_at)).getTime())
-      );
-
-      return {
-        id: String(row.id),
-        zoneName: String(row.zone_name || localMatch?.zoneName || `Zone ${idx + 1}`),
-        zoneNameHi: String(row.zone_name_hi || localMatch?.zoneNameHi || ''),
-        isActive: localMatch?.isActive !== undefined ? localMatch.isActive : Boolean(row.is_active),
-        isFreeDeliveryEnabled: (preferLocal && localMatch?.isFreeDeliveryEnabled !== undefined)
-          ? localMatch.isFreeDeliveryEnabled
-          : row.is_free_delivery_enabled !== undefined
-          ? Boolean(row.is_free_delivery_enabled)
-          : (localMatch?.isFreeDeliveryEnabled ?? true),
-        freeDeliveryThreshold: (preferLocal && localMatch?.freeDeliveryThreshold !== undefined)
-          ? Number(localMatch.freeDeliveryThreshold)
-          : Number(row.free_delivery_threshold) || (localMatch?.freeDeliveryThreshold ?? 0),
-        isDeliveryFeeEnabled: (preferLocal && localMatch?.isDeliveryFeeEnabled !== undefined)
-          ? localMatch.isDeliveryFeeEnabled
-          : row.is_delivery_fee_enabled !== undefined
-          ? Boolean(row.is_delivery_fee_enabled)
-          : (localMatch?.isDeliveryFeeEnabled ?? true),
-        standardDeliveryFee: (preferLocal && localMatch?.standardDeliveryFee !== undefined)
-          ? Number(localMatch.standardDeliveryFee)
-          : Number(row.standard_delivery_fee) || (localMatch?.standardDeliveryFee ?? 0),
-        allowCod: (preferLocal && localMatch?.allowCod !== undefined)
-          ? Boolean(localMatch.allowCod)
-          : row.allow_cod !== undefined
-          ? Boolean(row.allow_cod)
-          : (localMatch?.allowCod ?? true),
-        customPincodes: Array.isArray(row.custom_pincodes)
-          ? (row.custom_pincodes as string[])
-          : (localMatch?.customPincodes ?? []),
-        sortOrder: Number(row.sort_order) || (localMatch?.sortOrder ?? idx + 1),
-        updatedAt: preferLocal && localMatch?.updatedAt
-          ? String(localMatch.updatedAt)
-          : row.updated_at
-          ? String(row.updated_at)
-          : (localMatch?.updatedAt ?? null),
-        isOnlineDiscountEnabled: (preferLocal && localMatch?.isOnlineDiscountEnabled !== undefined)
-          ? Boolean(localMatch.isOnlineDiscountEnabled)
-          : row.is_online_discount_enabled !== undefined
-          ? Boolean(row.is_online_discount_enabled)
-          : (localMatch?.isOnlineDiscountEnabled ?? true),
-        onlinePaymentDiscount: (preferLocal && localMatch?.onlinePaymentDiscount !== undefined)
-          ? Number(localMatch.onlinePaymentDiscount)
-          : row.online_payment_discount !== undefined
-          ? Number(row.online_payment_discount)
-          : (localMatch?.onlinePaymentDiscount ?? 0),
-        isReturnEnabled: (preferLocal && localMatch?.isReturnEnabled !== undefined)
-          ? Boolean(localMatch.isReturnEnabled)
-          : row.is_return_enabled !== undefined
-          ? Boolean(row.is_return_enabled)
-          : (localMatch?.isReturnEnabled ?? true),
-        returnWindowDays: (preferLocal && localMatch?.returnWindowDays !== undefined)
-          ? Number(localMatch.returnWindowDays)
-          : row.return_window_days !== undefined
-          ? Number(row.return_window_days)
-          : (localMatch?.returnWindowDays ?? 0),
-        isExtraChargeEnabled: (preferLocal && localMatch?.isExtraChargeEnabled !== undefined)
-          ? Boolean(localMatch.isExtraChargeEnabled)
-          : row.is_extra_charge_enabled !== undefined
-          ? Boolean(row.is_extra_charge_enabled)
-          : (localMatch?.isExtraChargeEnabled ?? false),
-        extraChargeAmount: (preferLocal && localMatch?.extraChargeAmount !== undefined)
-          ? Number(localMatch.extraChargeAmount)
-          : row.extra_charge_amount !== undefined
-          ? Number(row.extra_charge_amount)
-          : (localMatch?.extraChargeAmount ?? 0),
-      };
-    });
-
+    const mapped = await getMergedShippingSettings();
     return NextResponse.json(mapped, { headers: NO_STORE_HEADERS });
   } catch (error: unknown) {
     console.warn('Error fetching zone shipping settings, using local fallback:', error);

@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { getServiceSupabase } from '@/lib/supabase';
 
-const CACHE_HEADERS = {
-  'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0, s-maxage=0',
+  'CDN-Cache-Control': 'no-store',
+  'Vercel-CDN-Cache-Control': 'no-store',
 };
 
 // GET /api/hero-slides — fetch all slides ordered by sort_order
@@ -13,8 +19,8 @@ export async function GET() {
     .select('*')
     .order('sort_order');
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data, { headers: CACHE_HEADERS });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: NO_STORE_HEADERS });
+  return NextResponse.json(data, { headers: NO_STORE_HEADERS });
 }
 
 // POST /api/hero-slides — create a new slide
@@ -39,7 +45,8 @@ export async function POST(request: Request) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data, { status: 201 });
+  revalidatePath('/');
+  return NextResponse.json(data, { status: 201, headers: NO_STORE_HEADERS });
 }
 
 // PATCH /api/hero-slides?id=... — update a slide
@@ -68,7 +75,8 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data);
+  revalidatePath('/');
+  return NextResponse.json(data, { headers: NO_STORE_HEADERS });
 }
 
 // DELETE /api/hero-slides?id=... — delete a slide
@@ -80,5 +88,6 @@ export async function DELETE(request: Request) {
   const supabase = getServiceSupabase();
   const { error } = await supabase.from('hero_slides').delete().eq('id', id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ success: true });
+  revalidatePath('/');
+  return NextResponse.json({ success: true }, { headers: NO_STORE_HEADERS });
 }

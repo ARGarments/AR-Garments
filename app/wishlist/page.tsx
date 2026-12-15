@@ -17,6 +17,7 @@ import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { useWishlist } from '@/context/WishlistContext';
 import { useCart } from '@/context/CartContext';
+import { getProductPath } from '@/lib/productSlug';
 
 export default function WishlistPage() {
   const { wishlist, wishlistCount, removeFromWishlist, clearWishlist } = useWishlist();
@@ -122,13 +123,13 @@ export default function WishlistPage() {
                 className="group bg-white rounded-2xl border border-gray-200/80 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
               >
                 {/* Image & Remove Icon */}
-                <div className="relative aspect-[3/4] bg-gray-100 overflow-hidden">
-                  <Link href={`/product/${item.id}`} className="block w-full h-full">
+                <div className="relative aspect-square bg-white px-3.5 py-1.5 sm:px-4 sm:py-2 overflow-hidden">
+                  <Link href={getProductPath({ id: item.id, name: item.name })} className="relative block w-full h-full">
                     <Image
                       src={item.image}
                       alt={item.name}
                       fill
-                      className="object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                      className="object-contain object-center"
                       sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                     />
                   </Link>
@@ -151,7 +152,7 @@ export default function WishlistPage() {
                 <div className="p-3 sm:p-4 flex flex-col justify-between flex-1">
                   <div>
                     <Link
-                      href={`/product/${item.id}`}
+                      href={getProductPath({ id: item.id, name: item.name })}
                       className="font-bold text-xs sm:text-sm text-gray-900 line-clamp-2 hover:text-[#083028] transition-colors leading-snug"
                     >
                       {item.name}

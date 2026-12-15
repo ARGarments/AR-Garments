@@ -19,12 +19,20 @@ import {
   User,
   ShoppingBag,
   Loader2,
+  Factory,
+  Bell,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { useStockNotifications } from '@/context/StockNotificationContext';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
-import { CustomerOrderCard } from '@/components/account/CustomerOrderCard';
+import MyOrdersView from '@/components/account/MyOrdersView';
+import { loadReturnModalDraft } from '@/components/account/ReturnReasonModal';
+import ManufacturerForm from '@/components/account/ManufacturerForm';
+import { UserNotificationsList } from '@/components/UserNotificationBell';
+import { WHATSAPP_CHANNEL_URL, WhatsAppIcon } from '@/components/WhatsAppCommunity';
+import SocialChannelsBar from '@/components/SocialChannelsBar';
 import type { Order } from '@/lib/orders';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -50,7 +58,9 @@ const INDIAN_STATES = [
 
 type SectionTab =
   | 'orders'
+  | 'notifications'
   | 'address'
+  | 'manufacturer'
   | 'editProfile'
   | 'privacy'
   | 'return';
@@ -60,6 +70,7 @@ function AccountContent() {
   const searchParams = useSearchParams();
   const { user, logout, loading: authLoading, updateUser } = useAuth();
   const { toast } = useToast();
+  const { unreadCount: restockUnreadCount } = useStockNotifications();
 
   // Active view on desktop
   const [activeTab, setActiveTab] = useState<SectionTab>('orders');
@@ -68,12 +79,18 @@ function AccountContent() {
   type ModalType = SectionTab | 'logoutConfirm' | null;
   const [activeModal, setActiveModal] = useState<ModalType>(null);
 
-  // Sync tab from URL ?tab=
+  // Sync tab from URL ?tab= or open return draft after refresh
   useEffect(() => {
     const tabParam = searchParams.get('tab');
     if (tabParam === 'orders' || tabParam === 'address') {
       setActiveTab(tabParam as SectionTab);
       setActiveModal(tabParam as SectionTab);
+      return;
+    }
+    const draft = loadReturnModalDraft();
+    if (draft?.isOpen && draft.targets.length > 0) {
+      setActiveTab('orders');
+      setActiveModal('orders');
     }
   }, [searchParams]);
 
@@ -385,6 +402,34 @@ function AccountContent() {
                 <div className="absolute -top-10 left-1/3 w-28 h-28 bg-white/5 rounded-full pointer-events-none" />
               </div>
 
+              {/* MOBILE ONLY: Attractive Join WhatsApp Channel Button between Red Profile Box & My Wishlist */}
+              <div className="lg:hidden">
+                <a
+                  href={WHATSAPP_CHANNEL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-gradient-to-r from-[#DCFCE7] via-[#E9FDF1] to-[#D1FAE5] border border-[#86EFAC] hover:border-[#4ADE80] rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-2xs hover:shadow-xs active:scale-[0.99] transition-all duration-200 group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-xl bg-[#25D366] text-white flex items-center justify-center flex-shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                      <WhatsAppIcon className="w-6 h-6 fill-current" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-gray-900 text-sm leading-tight">
+                        Join WhatsApp Channel
+                      </p>
+                      <p className="text-[11px] font-semibold text-gray-700 leading-snug mt-0.5">
+                        नए होलसेल डिज़ाइन व ऑफ़र्स के लिए
+                      </p>
+                      <p className="text-[11px] text-gray-600 leading-snug">
+                        (Get New Wholesale Designs &amp; Offers)
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight size={18} className="text-[#16A34A] flex-shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                </a>
+              </div>
+
               {/* QUICK ACTION CARD: Wishlist */}
               <div>
                 {/* Wishlist Card */}
@@ -423,6 +468,29 @@ function AccountContent() {
                   <ChevronRight size={16} className="text-gray-400 group-hover:translate-x-0.5 transition-transform" />
                 </button>
 
+                {/* 1b. Notifications (Back in Stock Alerts) */}
+                <button
+                  onClick={() => handleMenuClick('notifications')}
+                  className={`w-full px-4 sm:px-5 py-3.5 flex items-center justify-between text-left transition-colors group ${
+                    activeTab === 'notifications' ? 'bg-emerald-50/90 font-bold' : 'hover:bg-gray-50/80'
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5">
+                    <Bell size={20} className={activeTab === 'notifications' ? 'text-[#083028]' : 'text-gray-600'} />
+                    <span className={`text-sm ${activeTab === 'notifications' ? 'font-bold text-gray-900' : 'font-semibold text-gray-800'}`}>
+                      Notifications
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {restockUnreadCount > 0 && (
+                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold flex items-center justify-center">
+                        {restockUnreadCount}
+                      </span>
+                    )}
+                    <ChevronRight size={16} className="text-gray-400 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </button>
+
                 {/* 2. Saved Addresses */}
                 <button
                   onClick={() => handleMenuClick('address')}
@@ -453,7 +521,44 @@ function AccountContent() {
                   <ChevronRight size={16} className="text-gray-400 group-hover:translate-x-0.5 transition-transform" />
                 </Link>
 
-                {/* 4. About us */}
+                {/* 3b. DESKTOP ONLY: Join WhatsApp Channel right after Contact Us */}
+                <a
+                  href={WHATSAPP_CHANNEL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hidden lg:flex w-full px-4 sm:px-5 py-3.5 items-center justify-between text-left hover:bg-emerald-50/70 transition-colors group"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <WhatsAppIcon className="w-5 h-5 fill-[#25D366] flex-shrink-0" />
+                    <span className="font-semibold text-gray-800 group-hover:text-[#083028] text-sm">
+                      Join WhatsApp Channel
+                    </span>
+                  </div>
+                  <ChevronRight size={16} className="text-[#25D366] group-hover:translate-x-0.5 transition-transform" />
+                </a>
+
+                {/* 4. Manufacturer / Sell to AR Garment */}
+                <button
+                  onClick={() => handleMenuClick('manufacturer')}
+                  className={`w-full px-4 sm:px-5 py-3.5 flex items-center justify-between text-left transition-colors group ${
+                    activeTab === 'manufacturer' ? 'bg-emerald-50/90 font-bold' : 'hover:bg-gray-50/80'
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5">
+                    <Factory size={20} className={activeTab === 'manufacturer' ? 'text-[#083028]' : 'text-amber-700'} />
+                    <div>
+                      <span className={`block text-sm ${activeTab === 'manufacturer' ? 'font-bold text-gray-900' : 'font-semibold text-gray-800'}`}>
+                        Sell to AR Garment
+                      </span>
+                      <span className="block text-[10px] font-medium text-amber-700">
+                        Manufacturer / Wholesaler Form
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronRight size={16} className="text-gray-400 group-hover:translate-x-0.5 transition-transform" />
+                </button>
+
+                {/* 5. About us */}
                 <Link
                   href="/about"
                   className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between text-left hover:bg-gray-50/80 transition-colors group"
@@ -515,42 +620,14 @@ function AccountContent() {
               </div>
 
               {/* BOTTOM SOCIAL & BRANDING */}
-              <div className="pt-3 pb-4 flex flex-col items-center justify-center gap-2.5">
-                <div className="flex items-center gap-3">
-                  <a
-                    href="https://www.instagram.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF] flex items-center justify-center shadow-xs hover:scale-110 transition-transform"
-                    title="Instagram"
-                  >
-                    <svg className="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
-                      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
-                    </svg>
-                  </a>
-                  <a
-                    href="https://www.facebook.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-9 h-9 rounded-full bg-[#1877F2] flex items-center justify-center shadow-xs hover:scale-110 transition-transform"
-                    title="Facebook"
-                  >
-                    <svg className="w-4 h-4 fill-white" viewBox="0 0 24 24">
-                      <path d="M13.5 12.5H15.5L16 9.5H13.5V8C13.5 7.2 13.8 6.5 15 6.5H16.2V4.1C15.6 4 14.8 4 14 4C11.5 4 10 5.5 10 8.3V9.5H7.5V12.5H10V20H13.5V12.5Z" />
-                    </svg>
-                  </a>
-                  <a
-                    href="https://www.youtube.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-9 h-9 rounded-full bg-[#FF0000] flex items-center justify-center shadow-xs hover:scale-110 transition-transform"
-                    title="YouTube"
-                  >
-                    <svg className="w-4 h-4 fill-white" viewBox="0 0 24 24">
-                      <path d="M10 8.5L15.5 12L10 15.5V8.5Z" />
-                    </svg>
-                  </a>
+              <div className="pt-3 pb-4 flex flex-col items-center justify-center gap-3">
+                <div className="w-full">
+                  <SocialChannelsBar
+                    compact
+                    youtubeUrl="https://youtube.com/@argarment_official?si=lTLuPwFemnqcMBHx"
+                    facebookUrl="https://www.facebook.com/share/1ChbjmZUFF/"
+                    instagramUrl="https://www.instagram.com/argarment_official/"
+                  />
                 </div>
                 <p className="text-[11px] font-black tracking-widest text-gray-900 uppercase">
                   <span className="text-red-500">❤️</span> AR GARMENT <span className="text-red-500">❤️</span>
@@ -562,63 +639,30 @@ function AccountContent() {
             {/* RIGHT COLUMN (DESKTOP ONLY): Full Dashboard Detail View   */}
             {/* ────────────────────────────────────────────────────────── */}
             <div className="hidden lg:block lg:col-span-8 xl:col-span-8">
-              {/* 1. ORDERS PANE (Real DB Orders Only) */}
+              {/* 1. ORDERS PANE (Real DB Orders Only — Unified UI for Mobile, Tablet & Desktop) */}
               {activeTab === 'orders' && (
+                <MyOrdersView
+                  orders={orders}
+                  loading={ordersLoading}
+                  error={ordersError}
+                  onOrdersUpdated={setOrders}
+                />
+              )}
+
+              {/* 1b. NOTIFICATIONS PANE (Desktop) */}
+              {activeTab === 'notifications' && (
                 <div className="bg-white rounded-3xl border border-gray-200/80 p-6 sm:p-8 shadow-xs space-y-6">
-                  <div className="flex items-center justify-between pb-4 border-b border-gray-100">
-                    <div>
-                      <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2.5">
-                        <Package size={22} className="text-[#083028]" />
-                        <span>My Orders</span>
-                      </h2>
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        Track your shipments and order history
-                      </p>
-                    </div>
-                    <Link
-                      href="/category"
-                      className="text-xs font-bold text-[#083028] bg-[#083028]/10 hover:bg-[#083028]/20 px-3.5 py-1.5 rounded-xl transition-colors inline-flex items-center gap-1.5"
-                    >
-                      <span>Explore Catalog</span>
-                      <ArrowRight size={13} />
-                    </Link>
+                  <div className="pb-4 border-b border-gray-100">
+                    <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2.5">
+                      <Bell size={22} className="text-[#083028]" />
+                      <span>Back-in-Stock Notifications</span>
+                    </h2>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      Alerts when products you requested are restocked by AR Garment
+                    </p>
                   </div>
 
-                  {ordersLoading ? (
-                    <div className="py-16 text-center text-gray-400 flex flex-col items-center justify-center gap-2">
-                      <Loader2 size={28} className="animate-spin text-[#083028]" />
-                      <p className="text-xs">Fetching your orders from database...</p>
-                    </div>
-                  ) : ordersError ? (
-                    <div className="rounded-2xl border border-red-200 bg-red-50 px-5 py-8 text-center">
-                      <p className="text-sm font-bold text-red-700">Unable to load your orders</p>
-                      <p className="mt-1 text-xs text-red-600">{ordersError}</p>
-                    </div>
-                  ) : orders.length === 0 ? (
-                    <div className="py-16 text-center space-y-3">
-                      <Package size={44} className="mx-auto text-gray-300" />
-                      <h3 className="text-base font-bold text-gray-800">No orders placed yet</h3>
-                      <p className="text-xs text-gray-500 max-w-sm mx-auto">
-                        Explore our wholesale collections of Sarees, Suits, and Dupattas and place your order.
-                      </p>
-                      <Link
-                        href="/category"
-                        className="inline-flex items-center gap-2 bg-[#083028] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-[#051e19] transition-colors shadow-xs"
-                      >
-                        Start Shopping →
-                      </Link>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {orders.map((order) => (
-                        <CustomerOrderCard
-                          key={order.id}
-                          order={order}
-                          onCancelled={handleOrderCancelled}
-                        />
-                      ))}
-                    </div>
-                  )}
+                  <UserNotificationsList />
                 </div>
               )}
 
@@ -748,6 +792,29 @@ function AccountContent() {
                 </div>
               )}
 
+
+              {/* 3. MANUFACTURER / SELL TO AR GARMENT PANE (Desktop) */}
+              {activeTab === 'manufacturer' && (
+                <div className="bg-white rounded-3xl border border-gray-200/80 p-6 sm:p-8 shadow-xs space-y-6">
+                  <div className="pb-4 border-b border-gray-100">
+                    <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2.5">
+                      <Factory size={22} className="text-[#083028]" />
+                      <span>Manufacturer — Sell to AR Garment</span>
+                    </h2>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      Submit your factory/company details and the products you want to supply to AR Garment
+                    </p>
+                  </div>
+
+                  <ManufacturerForm
+                    userId={user?.id}
+                    defaultOwnerName={profileName}
+                    defaultPhone={profilePhone}
+                    defaultEmail={profileEmail}
+                    indianStates={INDIAN_STATES}
+                  />
+                </div>
+              )}
 
               {/* 4. EDIT PROFILE PANE */}
               {activeTab === 'editProfile' && (
@@ -921,14 +988,29 @@ function AccountContent() {
       )}
 
 
-      {/* 3. ORDERS MODAL (Mobile) */}
+      {/* 3. ORDERS FULLSCREEN VIEW (Mobile) */}
       {activeModal === 'orders' && (
+        <div className="lg:hidden fixed inset-0 z-50 bg-[#F8FAFC] overflow-y-auto overscroll-contain">
+          <div className="min-h-full pb-6">
+            <MyOrdersView
+              orders={orders}
+              loading={ordersLoading}
+              error={ordersError}
+              onBack={() => setActiveModal(null)}
+              onOrdersUpdated={setOrders}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 3b. NOTIFICATIONS MODAL (Mobile) */}
+      {activeModal === 'notifications' && (
         <div className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
           <div className="bg-white rounded-3xl max-w-md w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
             <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                <Package size={20} className="text-[#083028]" />
-                <span>My Orders</span>
+              <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                <Bell size={18} className="text-[#083028]" />
+                <span>Notifications</span>
               </h2>
               <button
                 onClick={() => setActiveModal(null)}
@@ -937,35 +1019,8 @@ function AccountContent() {
                 <X size={16} />
               </button>
             </div>
-            <div className="p-4 overflow-y-auto space-y-3 flex-1 text-xs">
-              {ordersLoading ? (
-                <div className="py-12 text-center text-gray-400">Loading orders...</div>
-              ) : ordersError ? (
-                <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-8 text-center">
-                  <p className="text-sm font-bold text-red-700">Unable to load your orders</p>
-                  <p className="mt-1 text-xs text-red-600">{ordersError}</p>
-                </div>
-              ) : orders.length === 0 ? (
-                <div className="py-12 text-center space-y-2">
-                  <Package size={36} className="mx-auto text-gray-300" />
-                  <p className="text-sm font-bold text-gray-700">No orders placed yet</p>
-                  <Link
-                    href="/category"
-                    onClick={() => setActiveModal(null)}
-                    className="inline-block text-xs font-bold text-[#083028] underline"
-                  >
-                    Start shopping now →
-                  </Link>
-                </div>
-              ) : (
-                orders.map((order) => (
-                  <CustomerOrderCard
-                    key={order.id}
-                    order={order}
-                    onCancelled={handleOrderCancelled}
-                  />
-                ))
-              )}
+            <div className="p-4 overflow-y-auto flex-1">
+              <UserNotificationsList onItemClick={() => setActiveModal(null)} />
             </div>
           </div>
         </div>
@@ -1047,6 +1102,36 @@ function AccountContent() {
                 Save Delivery Address
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 4b. MANUFACTURER MODAL (Mobile) */}
+      {activeModal === 'manufacturer' && (
+        <div className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-gray-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                <Factory size={18} className="text-[#083028]" />
+                <span>Manufacturer — Sell to AR Garment</span>
+              </h2>
+              <button
+                onClick={() => setActiveModal(null)}
+                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto flex-1">
+              <ManufacturerForm
+                userId={user?.id}
+                defaultOwnerName={profileName}
+                defaultPhone={profilePhone}
+                defaultEmail={profileEmail}
+                indianStates={INDIAN_STATES}
+                onClose={() => setActiveModal(null)}
+              />
+            </div>
           </div>
         </div>
       )}

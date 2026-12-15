@@ -8,7 +8,7 @@
     "defaultPartnerName": "Self Delivery / Local Rider",
     "fallbackPartnerId": "10449843-585d-4f4b-b619-f4aa3b1dd7e9",
     "fallbackPartnerName": "Self Delivery / Local Rider",
-    "isActive": false,
+    "isActive": true,
     "priority": 10,
     "pincodes": [
       "211001",
@@ -33,7 +33,7 @@
     ],
     "pincodePrefixes": [],
     "createdAt": "2026-10-29T16:49:05.543851+00:00",
-    "updatedAt": "2026-11-29T17:44:26.415Z"
+    "updatedAt": "2026-12-15T17:28:41.947Z"
   },
   {
     "id": "8e9f4d7e-0925-4a26-92f1-121e96b19b26",
@@ -44,12 +44,12 @@
     "defaultPartnerName": "Self Delivery / Local Rider",
     "fallbackPartnerId": "10449843-585d-4f4b-b619-f4aa3b1dd7e9",
     "fallbackPartnerName": "Self Delivery / Local Rider",
-    "isActive": true,
+    "isActive": false,
     "priority": 5,
     "pincodes": [],
     "pincodePrefixes": [],
     "createdAt": "2026-10-29T16:49:05.543851+00:00",
-    "updatedAt": "2026-11-29T17:44:26.415Z"
+    "updatedAt": "2026-12-15T17:28:41.947Z"
   },
   {
     "id": "4234dc14-8e6a-4b3a-bf7e-5019bbddc464",
@@ -65,6 +65,6 @@
     "pincodes": [],
     "pincodePrefixes": [],
     "createdAt": "2026-10-29T16:49:05.543851+00:00",
-    "updatedAt": "2026-11-29T17:44:26.415Z"
+    "updatedAt": "2026-12-15T17:28:41.947Z"
   }
 ]

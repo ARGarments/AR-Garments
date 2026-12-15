@@ -19,7 +19,9 @@ import {
   RotateCcw,
   ShieldCheck,
   Eye,
+  Users,
 } from 'lucide-react';
+import WebsiteVisitorsPanel from '@/components/admin/WebsiteVisitorsPanel';
 
 interface CustomerResult {
   id: string;
@@ -57,6 +59,7 @@ export default function AdminCustomerSearchPage() {
   const [searched, setSearched] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [customers, setCustomers] = useState<CustomerResult[]>([]);
+  const [showVisitorsPanel, setShowVisitorsPanel] = useState(false);
 
   // Execute Search
   const handleSearch = async () => {
@@ -162,12 +165,29 @@ export default function AdminCustomerSearchPage() {
             Instantly search and retrieve registered customer details by registered Phone Number or Email ID.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowVisitorsPanel((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border transition shadow-2xs ${
+              showVisitorsPanel
+                ? 'bg-[#F97316] text-white border-[#F97316] hover:bg-[#ea580c]'
+                : 'bg-[#083028] text-white border-[#083028] hover:bg-[#0c4035]'
+            }`}
+          >
+            <Users size={14} />
+            {showVisitorsPanel ? 'Hide Website Visitors' : 'See Website Visitors'}
+          </button>
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">
             <ShieldCheck size={14} /> Admin Authorized
           </span>
         </div>
       </div>
+
+      {/* ── Website Visitors Monthly Analytics Panel ────────────────────────── */}
+      {showVisitorsPanel && (
+        <WebsiteVisitorsPanel onClose={() => setShowVisitorsPanel(false)} />
+      )}
 
       {/* ── Search Box Card ─────────────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-5 sm:p-6 space-y-4">

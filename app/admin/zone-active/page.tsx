@@ -400,17 +400,54 @@ export default function ShippingSettingsPage() {
                       <h3 className="font-extrabold text-sm sm:text-base leading-tight">{zone.zoneName}</h3>
                     </div>
                     <div className="p-5 space-y-5 flex-1 flex flex-col justify-between">
-                      <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                        <span className="text-xs font-black text-gray-800 tracking-wide uppercase">ZONE STATUS</span>
-                        <button type="button"
-                          onClick={() => handleToggleZoneStatus(index, zone)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all shadow-xs ${zone.isActive ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'bg-red-600 text-white hover:bg-red-700'
+                      <div
+                        className={`p-4 rounded-2xl border-2 transition-all flex flex-col gap-2.5 ${
+                          zone.isActive
+                            ? 'bg-blue-50/80 border-blue-200'
+                            : 'bg-red-50 border-red-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black uppercase tracking-wider text-gray-800">
+                            Zone Switch
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleZoneStatus(index, zone)}
+                            className={`relative inline-flex h-8 w-16 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#083028] shadow-inner ${
+                              zone.isActive ? 'bg-emerald-600' : 'bg-gray-400'
                             }`}
-                          title={`Click to toggle ${zone.zoneName} ${zone.isActive ? 'OFF' : 'ON'} (Synced with Delivery Partners)`}
-                        >
-                          <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                          <span>{zone.isActive ? 'ON' : 'OFF'}</span>
-                        </button>
+                            title={`Click to toggle ${zone.zoneName} ${zone.isActive ? 'OFF' : 'ON'} (Synced with Delivery Dispatch)`}
+                          >
+                            <span className="sr-only">Toggle {zone.zoneName}</span>
+                            <span
+                              className={`pointer-events-none inline-flex h-6 w-6 transform rounded-full bg-white shadow-md transition duration-200 ease-in-out items-center justify-center ${
+                                zone.isActive ? 'translate-x-9 text-emerald-700' : 'translate-x-1 text-gray-500'
+                              }`}
+                            >
+                              <span className="text-[9px] font-black">{zone.isActive ? 'ON' : 'OFF'}</span>
+                            </span>
+                          </button>
+                        </div>
+
+                        <div className="text-[11px] leading-snug">
+                          {zone.isActive ? (
+                            <span className="font-extrabold text-blue-900 flex items-center gap-1.5">
+                              <span>✓</span>
+                              <span>Delivery ON</span>
+                            </span>
+                          ) : (
+                            <div className="space-y-0.5 text-red-800">
+                              <span className="font-extrabold flex items-center gap-1.5 text-red-700">
+                                <span>🚫</span>
+                                <span>Delivery OFF</span>
+                              </span>
+                              <p className="text-[10px] text-red-600 font-medium">
+                                User cannot checkout. Message shown: &quot;Delivery temporarily closed in your area&quot;
+                              </p>
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <div className="space-y-4">
                         {/* Free Delivery Threshold with ON/OFF Toggle */}

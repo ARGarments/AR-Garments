@@ -14,6 +14,7 @@ import {
   Loader2,
   Sparkles,
 } from 'lucide-react';
+import { getProductPath } from '@/lib/productSlug';
 
 export interface SearchProduct {
   id: string;
@@ -124,9 +125,9 @@ export default function SearchModal({ isOpen, onClose, categories }: SearchModal
     router.push(`/category?search=${encodeURIComponent(q)}`);
   };
 
-  const handleSelectProduct = (productId: string) => {
+  const handleSelectProduct = (product: { id: string; name: string }) => {
     onClose();
-    router.push(`/product/${productId}`);
+    router.push(getProductPath(product));
   };
 
   const handleTagClick = (tag: string) => {
@@ -277,7 +278,7 @@ export default function SearchModal({ isOpen, onClose, categories }: SearchModal
                 {matchingProducts.map((p) => (
                   <div
                     key={p.id}
-                    onClick={() => handleSelectProduct(p.id)}
+                    onClick={() => handleSelectProduct({ id: p.id, name: p.name })}
                     className="py-2.5 px-2 rounded-xl hover:bg-gray-50 flex items-center gap-3.5 cursor-pointer transition group"
                   >
                     <div className="w-12 h-12 rounded-lg bg-gray-100 shrink-0 overflow-hidden relative border border-gray-100">

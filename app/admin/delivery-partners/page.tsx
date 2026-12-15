@@ -68,7 +68,6 @@ export default function DeliveryPartnersPage() {
   const [zoneForm, setZoneForm] = useState({
     defaultPartnerId: '',
     fallbackPartnerId: '',
-    isActive: true,
     pincodesText: '',
   });
 
@@ -255,7 +254,6 @@ export default function DeliveryPartnersPage() {
     setZoneForm({
       defaultPartnerId: zone.defaultPartnerId || '',
       fallbackPartnerId: zone.fallbackPartnerId || '',
-      isActive: zone.isActive,
       pincodesText: pins.join(', '),
     });
   };
@@ -272,7 +270,6 @@ export default function DeliveryPartnersPage() {
         id: zoneId,
         defaultPartnerId: zoneForm.defaultPartnerId || null,
         fallbackPartnerId: zoneForm.fallbackPartnerId || null,
-        isActive: zoneForm.isActive,
         pincodes: pins,
       };
 
@@ -296,62 +293,28 @@ export default function DeliveryPartnersPage() {
     }
   };
 
-  const handleToggleZoneStatus = async (zone: DeliveryZone) => {
-    const nextStatus = !zone.isActive;
-    // 1. Optimistic UI update
-    setZones((prev) =>
-      prev.map((z) => (z.id === zone.id ? { ...z, isActive: nextStatus } : z))
-    );
-
-    try {
-      const res = await fetch('/api/admin/delivery-zones', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: zone.id,
-          zoneKey: zone.zoneKey,
-          name: zone.name,
-          isActive: nextStatus,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to update zone status');
-      }
-
-      // Sync across browser tabs/windows
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(
-          'ar_zone_status_sync',
-          JSON.stringify({ key: zone.zoneKey, status: nextStatus, time: Date.now() })
-        );
-      }
-
-      toast.success(
-        `${zone.name}: Delivery ${nextStatus ? 'OPEN (Active)' : 'CLOSED (Inactive)'} — Synced with Zone Active`,
-        { title: 'Zone Connected' }
-      );
-    } catch (err) {
-      // Revert on error
-      setZones((prev) =>
-        prev.map((z) => (z.id === zone.id ? { ...z, isActive: zone.isActive } : z))
-      );
-      const msg = err instanceof Error ? err.message : 'Network error updating zone';
-      toast.error(msg, { title: 'Sync Failed' });
-    }
-  };
-
   const handleSaveAllZones = async () => {
     setSavingAllZones(true);
     try {
+      const dispatchOnlyZones = zones.map((z) => ({
+        id: z.id,
+        zoneKey: z.zoneKey,
+        name: z.name,
+        description: z.description,
+        defaultPartnerId: z.defaultPartnerId,
+        fallbackPartnerId: z.fallbackPartnerId,
+        priority: z.priority,
+        pincodes: z.pincodes,
+      }));
       const res = await fetch('/api/admin/delivery-zones', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(zones),
+        body: JSON.stringify(dispatchOnlyZones),
       });
       const data = await res.json();
       if (data.success) {
         setHasUnsavedZoneChanges(false);
+        await fetchZones();
         toast.success('All delivery zones & dispatch rules saved successfully!', {
           title: 'Settings Saved',
         });
@@ -658,56 +621,6 @@ export default function DeliveryPartnersPage() {
                           </span>
                         </div>
 
-                        {/* ── Big ON / OFF Toggle Switch (Direct 1-Click Control) ── */}
-                        <div className={`p-4 rounded-2xl border-2 transition-all flex flex-col gap-2.5 ${
-                          zone.isActive
-                            ? 'bg-blue-50/80 border-blue-200'
-                            : 'bg-red-50 border-red-200'
-                        }`}>
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-black uppercase tracking-wider text-gray-800">
-                              Zone Switch
-                            </span>
-
-                            <button
-                              type="button"
-                              onClick={() => handleToggleZoneStatus(zone)}
-                              className={`relative inline-flex h-8 w-16 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#083028] shadow-inner ${
-                                zone.isActive ? 'bg-emerald-600' : 'bg-gray-400'
-                              }`}
-                              title={`Click to toggle ${zone.name} ${zone.isActive ? 'OFF' : 'ON'} (Synced with Zone Active)`}
-                            >
-                              <span className="sr-only">Toggle {zone.name}</span>
-                              <span
-                                className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition duration-200 ease-in-out flex items-center justify-center ${
-                                  zone.isActive ? 'translate-x-9 text-emerald-700' : 'translate-x-1 text-gray-500'
-                                }`}
-                              >
-                                <span className="text-[9px] font-black">{zone.isActive ? 'ON' : 'OFF'}</span>
-                              </span>
-                            </button>
-                          </div>
-
-                          <div className="text-[11px] leading-snug">
-                            {zone.isActive ? (
-                              <span className="font-extrabold text-blue-900 flex items-center gap-1.5">
-                                <span>✓</span>
-                                <span>Delivery ON</span>
-                              </span>
-                            ) : (
-                              <div className="space-y-0.5 text-red-800">
-                                <span className="font-extrabold flex items-center gap-1.5 text-red-700">
-                                  <span>🚫</span>
-                                  <span>Delivery OFF</span>
-                                </span>
-                                <p className="text-[10px] text-red-600 font-medium">
-                                  User cannot checkout. Message shown: &quot;Delivery temporarily closed in your area&quot;
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
                         <p className="text-xs text-gray-600 leading-relaxed min-h-[36px]">
                           {zone.description}
                         </p>
@@ -768,18 +681,6 @@ export default function DeliveryPartnersPage() {
                                 <span className="text-[10px] text-gray-400">Comma-separated pincodes or 3-digit prefixes.</span>
                               </div>
                             )}
-
-                            <div className="flex items-center gap-2 pt-2">
-                              <label className="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={zoneForm.isActive}
-                                  onChange={(e) => setZoneForm({ ...zoneForm, isActive: e.target.checked })}
-                                  className="w-4 h-4 rounded text-[#083028]"
-                                />
-                                Active Zone
-                              </label>
-                            </div>
                           </div>
                         ) : (
                           <div className="space-y-2.5 text-xs">
@@ -857,7 +758,7 @@ export default function DeliveryPartnersPage() {
               {/* Bottom Action Bar */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 mt-6 border-t border-gray-100">
                 <p className="text-xs text-gray-500">
-                  Any changes to zone switches will automatically update the store checkout and sync with Zone Active settings.
+                  Zone ON/OFF status is controlled from the Zone Active page and synced automatically with delivery dispatch routing.
                 </p>
                 <div className="flex items-center gap-3">
                   {hasUnsavedZoneChanges && (

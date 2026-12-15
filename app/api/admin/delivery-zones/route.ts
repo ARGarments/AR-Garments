@@ -5,9 +5,9 @@ import { DeliveryZone, getSharedMemoryZones, updateMemoryZoneActive } from '@/li
 import {
   readLocalDeliveryZones,
   writeLocalDeliveryZones,
-  readLocalShippingSettings,
   syncSingleZoneActive,
   resolveCanonicalZone,
+  fetchLiveDeliveryZones,
 } from '@/lib/zoneSync';
 
 export const dynamic = 'force-dynamic';
@@ -30,105 +30,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const localDeliveryZones = readLocalDeliveryZones();
-    const localShippingSettings = readLocalShippingSettings();
-    const shippingActiveMap = new Map<string, boolean>();
-
-    for (const s of localShippingSettings) {
-      const canonical = resolveCanonicalZone(s.id);
-      if (canonical) {
-        shippingActiveMap.set(canonical.deliveryZoneKey, s.isActive);
-      }
-    }
-
-    const supabase = getServiceSupabase();
-
-    // 1. Fetch zones with partner relations from Supabase
-    const { data: zonesData, error: zonesError } = await supabase
-      .from('delivery_zones')
-      .select(`
-        *,
-        default_partner:default_partner_id (id, name, code, is_active),
-        fallback_partner:fallback_partner_id (id, name, code, is_active)
-      `)
-      .order('priority', { ascending: false });
-
-    // 2. Fetch active status from zone_shipping_settings in Supabase
-    try {
-      const { data: shipRows } = await supabase
-        .from('zone_shipping_settings')
-        .select('id, is_active');
-      if (shipRows && shipRows.length > 0) {
-        for (const row of shipRows) {
-          const canonical = resolveCanonicalZone(row.id);
-          if (canonical && row.is_active !== undefined) {
-            shippingActiveMap.set(canonical.deliveryZoneKey, Boolean(row.is_active));
-          }
-        }
-      }
-    } catch {}
-
-    // Fallback if Supabase fails or is empty: use local JSON file
-    if (zonesError || !zonesData || zonesData.length === 0) {
-      // Ensure local delivery zones reflect shipping active status
-      for (const z of localDeliveryZones) {
-        const canonical = resolveCanonicalZone(z.zoneKey || z.name || z.id);
-        if (canonical && shippingActiveMap.has(canonical.deliveryZoneKey)) {
-          z.isActive = shippingActiveMap.get(canonical.deliveryZoneKey)!;
-        }
-      }
-      writeLocalDeliveryZones(localDeliveryZones);
-      return NextResponse.json({ success: true, zones: localDeliveryZones }, { headers: NO_STORE_HEADERS });
-    }
-
-    // Fetch mapped pincodes for these zones
-    const { data: pincodesData } = await supabase
-      .from('delivery_zone_pincodes')
-      .select('zone_id, pincode, pincode_prefix');
-
-    const pincodesByZone = new Map<string, { pincodes: string[]; prefixes: string[] }>();
-    if (pincodesData) {
-      for (const row of pincodesData) {
-        if (!pincodesByZone.has(row.zone_id)) {
-          pincodesByZone.set(row.zone_id, { pincodes: [], prefixes: [] });
-        }
-        const entry = pincodesByZone.get(row.zone_id)!;
-        if (row.pincode) entry.pincodes.push(String(row.pincode));
-        if (row.pincode_prefix) entry.prefixes.push(String(row.pincode_prefix));
-      }
-    }
-
-    const zones: DeliveryZone[] = zonesData.map((row) => {
-      const pinEntry = pincodesByZone.get(row.id) || { pincodes: [], prefixes: [] };
-      const canonical = resolveCanonicalZone(String(row.zone_key || row.name || ''));
-      const zoneKey = canonical ? canonical.deliveryZoneKey : String(row.zone_key);
-
-      // Symmetrical sync: If shipping settings has active toggle, honor it so both pages 100% match
-      const effectiveActive = (canonical && shippingActiveMap.has(canonical.deliveryZoneKey))
-        ? shippingActiveMap.get(canonical.deliveryZoneKey)!
-        : Boolean(row.is_active);
-
-      return {
-        id: String(row.id),
-        zoneKey,
-        name: String(row.name),
-        description: row.description ? String(row.description) : null,
-        defaultPartnerId: row.default_partner_id ? String(row.default_partner_id) : null,
-        defaultPartnerName: row.default_partner ? (row.default_partner as { name: string }).name : undefined,
-        fallbackPartnerId: row.fallback_partner_id ? String(row.fallback_partner_id) : null,
-        fallbackPartnerName: row.fallback_partner ? (row.fallback_partner as { name: string }).name : undefined,
-        isActive: effectiveActive,
-        priority: Number(row.priority) || (canonical ? canonical.priority : 1),
-        pincodes: pinEntry.pincodes,
-        pincodePrefixes: pinEntry.prefixes,
-        createdAt: row.created_at ? String(row.created_at) : undefined,
-        updatedAt: row.updated_at ? String(row.updated_at) : undefined,
-      };
-    });
-
-    // Save fresh snapshot to local file
-    writeLocalDeliveryZones(zones);
-
+    const zones = await fetchLiveDeliveryZones();
     return NextResponse.json({ success: true, zones }, { headers: NO_STORE_HEADERS });
   } catch (err) {
     console.warn('Error fetching delivery zones, using local fallback:', err);

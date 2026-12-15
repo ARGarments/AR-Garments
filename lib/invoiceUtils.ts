@@ -565,8 +565,9 @@ export function generatePrintableInvoiceHtml(order: any): string {
         <div class="buyer-contact">
           <strong>Mobile:</strong> ${address.phone || '—'} &nbsp;|&nbsp; <strong>Email:</strong> ${order.userEmail || '—'}
         </div>
+        ${address.gstCompanyName ? `<div class="buyer-contact"><strong>Firm Name:</strong> ${address.gstCompanyName}</div>` : ''}
         <div class="buyer-contact">
-          <strong>Buyer GSTIN:</strong> Unregistered / Consumer
+          <strong>Buyer GSTIN:</strong> ${address.gstin || 'Unregistered / Consumer'}
         </div>
       </div>
 

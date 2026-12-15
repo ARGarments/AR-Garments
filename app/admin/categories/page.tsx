@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 
 import { useToast } from '@/context/ToastContext';
+import { clearClientRequestCache } from '@/lib/clientRequest';
 
 interface Category {
   id: string;
@@ -41,6 +42,7 @@ interface SubcategoryDraft {
   slug: string;
   image: string;
   description?: string;
+  sortOrder?: number;
   uploading?: boolean;
 }
 
@@ -63,11 +65,16 @@ export default function AdminCategoriesPage() {
   const [error, setError] = useState<string | null>(null);
 
   // Form state
+  const [modalParentId, setModalParentId] = useState<string | null>(null);
+  const [modalDepth, setModalDepth] = useState<1 | 2 | 3>(1);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   const [image, setImage] = useState('');
+  const [sortOrder, setSortOrder] = useState<number>(0);
   const [active, setActive] = useState(true);
+  const [orderDrafts, setOrderDrafts] = useState<Record<string, string>>({});
+  const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
 
   // Subcategories state (both existing and newly added)
   const [subcategories, setSubcategories] = useState<SubcategoryDraft[]>([]);
@@ -95,18 +102,37 @@ export default function AdminCategoriesPage() {
     }
   };
 
+  const sortCategoriesList = (list: Category[]) =>
+    [...list].sort((a, b) => {
+      const ao = (a.sortOrder ?? 0) > 0 ? Number(a.sortOrder) : Number.MAX_SAFE_INTEGER;
+      const bo = (b.sortOrder ?? 0) > 0 ? Number(b.sortOrder) : Number.MAX_SAFE_INTEGER;
+      if (ao !== bo) return ao - bo;
+      return a.name.localeCompare(b.name);
+    });
+
   const loadCategories = async () => {
     setLoading(true);
     try {
       const res = await fetch('/api/categories', { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not load categories');
-      const list = Array.isArray(data) ? data : [];
+      const list: Category[] = sortCategoriesList(Array.isArray(data) ? data : []);
       setCategories(list);
-      // Default all parent categories to expanded
+
+      const drafts: Record<string, string> = {};
+      list
+        .filter((c) => !c.parentId)
+        .forEach((c) => {
+          drafts[c.id] = c.sortOrder && c.sortOrder > 0 ? String(c.sortOrder) : '';
+        });
+      setOrderDrafts(drafts);
+
+      // Default all parent & level-2 categories to expanded
       const initialExpanded: Record<string, boolean> = {};
-      list.filter((c: Category) => !c.parentId).forEach((c: Category) => {
-        initialExpanded[c.id] = true;
+      list.forEach((c) => {
+        if (!c.parentId || list.some((child) => child.parentId === c.id)) {
+          initialExpanded[c.id] = true;
+        }
       });
       setExpandedParents((prev) => ({ ...initialExpanded, ...prev }));
     } catch (loadError) {
@@ -129,13 +155,24 @@ export default function AdminCategoriesPage() {
       .replace(/^-+|-+$/g, '');
   };
 
+  const getCategoryDepth = (cat: Category): 1 | 2 | 3 => {
+    if (!cat.parentId) return 1;
+    const parent = categories.find((c) => c.id === cat.parentId);
+    if (parent && parent.parentId) return 3;
+    return 2;
+  };
+
   // Open modal to create a brand new parent category
   const openAddParentModal = () => {
+    const maxOrder = parentCategories.reduce((max, c) => Math.max(max, Number(c.sortOrder || 0)), 0);
     setEditingCategory(null);
+    setModalParentId(null);
+    setModalDepth(1);
     setName('');
     setSlug('');
     setDescription('');
     setImage('');
+    setSortOrder(maxOrder + 1);
     setActive(true);
     setSubcategories([]);
     setDeletedSubcategoryIds([]);
@@ -145,43 +182,50 @@ export default function AdminCategoriesPage() {
     setModalOpen(true);
   };
 
-  // Open modal to edit an existing parent category (loads all existing subcategories)
-  const openEditParentModal = (parentCat: Category, autoAddNewSubcategory = false) => {
-    setEditingCategory(parentCat);
-    setName(parentCat.name);
-    setSlug(parentCat.slug);
-    setDescription(parentCat.description || '');
-    setImage(parentCat.image || '');
-    setActive(parentCat.active);
+  // Open modal to edit an existing category (Parent Level 1, Subcategory Level 2, or Child Level 3)
+  const openEditCategoryModal = (cat: Category, autoAddNewChild = false) => {
+    const depth = getCategoryDepth(cat);
+    setEditingCategory(cat);
+    setModalParentId(cat.parentId || null);
+    setModalDepth(depth);
+    setName(cat.name);
+    setSlug(cat.slug);
+    setDescription(cat.description || '');
+    setImage(cat.image || '');
+    setSortOrder(Number(cat.sortOrder || 0));
+    setActive(cat.active);
 
-    // Fetch and populate all existing subcategories for this parent
-    const existingSubs: SubcategoryDraft[] = categories
-      .filter((c) => c.parentId === parentCat.id)
-      .map((c) => ({
-        id: c.id,
-        name: c.name,
-        slug: c.slug,
-        image: c.image || '',
-        description: c.description || '',
-      }));
+    // Populate direct children if Level 1 or Level 2
+    const existingChildren: SubcategoryDraft[] = depth < 3
+      ? sortCategoriesList(categories.filter((c) => c.parentId === cat.id)).map((c) => ({
+          id: c.id,
+          name: c.name,
+          slug: c.slug,
+          image: c.image || '',
+          description: c.description || '',
+          sortOrder: Number(c.sortOrder || 0),
+        }))
+      : [];
 
-    if (autoAddNewSubcategory) {
-      existingSubs.push({
+    if (autoAddNewChild && depth < 3) {
+      const nextChildOrder = existingChildren.reduce((m, c) => Math.max(m, Number(c.sortOrder || 0)), 0) + 1;
+      existingChildren.push({
         name: '',
         slug: '',
         image: '',
         description: '',
+        sortOrder: nextChildOrder,
       });
     }
 
-    setSubcategories(existingSubs);
+    setSubcategories(existingChildren);
     setDeletedSubcategoryIds([]);
     setError(null);
     setUploadError(null);
     setUploadingImage(false);
     setModalOpen(true);
 
-    if (autoAddNewSubcategory) {
+    if (autoAddNewChild) {
       setTimeout(() => {
         if (modalScrollRef.current) {
           modalScrollRef.current.scrollTop = modalScrollRef.current.scrollHeight;
@@ -190,16 +234,81 @@ export default function AdminCategoriesPage() {
     }
   };
 
-  // Handler when clicking "+ Subcategory" on a parent row in the table
-  const handleAddSubcategoryClick = (parentCat: Category) => {
-    openEditParentModal(parentCat, true);
+  // Handler when clicking "+ Subcategory" on a parent or "+ Brand/Sub" on a level-2 subcategory
+  const handleAddChildCategoryClick = (targetCategory: Category) => {
+    openEditCategoryModal(targetCategory, true);
   };
 
-  // Handler when clicking Edit on a subcategory row in the table
-  const handleEditSubcategoryClick = (subcat: Category) => {
-    const parent = categories.find((c) => c.id === subcat.parentId);
-    if (parent) {
-      openEditParentModal(parent, false);
+  // Handler when clicking Edit on any category row
+  const handleEditCategoryClick = (cat: Category) => {
+    openEditCategoryModal(cat, false);
+  };
+
+  const resequenceParentOrders = async (
+    targetId: string,
+    desiredPosition: number,
+    sourceCategories: Category[] = categories
+  ) => {
+    const sortedParents = sortCategoriesList(sourceCategories.filter((c) => !c.parentId));
+    const target = sortedParents.find((p) => p.id === targetId);
+    if (!target) return [];
+
+    const withoutTarget = sortedParents.filter((p) => p.id !== targetId);
+    const targetIndex =
+      desiredPosition > 0
+        ? Math.max(0, Math.min(withoutTarget.length, desiredPosition - 1))
+        : withoutTarget.length;
+
+    const reordered = [...withoutTarget];
+    reordered.splice(targetIndex, 0, target);
+
+    const items = reordered.map((p, idx) => ({
+      id: p.id,
+      sortOrder: idx + 1,
+    }));
+
+    const res = await fetch('/api/categories', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to update display order');
+
+    clearClientRequestCache('/api/categories?active=true&tree=true');
+    return items;
+  };
+
+  const handleInlineOrderSave = async (cat: Category) => {
+    if (cat.parentId) return; // Only parent categories carry display order
+
+    const raw = (orderDrafts[cat.id] ?? '').trim();
+    const parsed = raw === '' ? 0 : Math.max(1, Math.floor(Number(raw) || 0));
+    if (parsed === 0) {
+      setOrderDrafts((prev) => ({
+        ...prev,
+        [cat.id]: cat.sortOrder && cat.sortOrder > 0 ? String(cat.sortOrder) : '',
+      }));
+      return;
+    }
+
+    const currentParents = sortCategoriesList(categories.filter((c) => !c.parentId));
+    const currentPos = currentParents.findIndex((p) => p.id === cat.id) + 1;
+    const hasDuplicatesOrGaps = currentParents.some(
+      (p, idx) => Number(p.sortOrder || 0) !== idx + 1
+    );
+    if (parsed === currentPos && !hasDuplicatesOrGaps) return;
+
+    setSavingOrderId(cat.id);
+    try {
+      const items = await resequenceParentOrders(cat.id, parsed);
+      const assigned = items.find((i) => i.id === cat.id)?.sortOrder ?? parsed;
+      showToast(`"${cat.name}" moved to position #${assigned}`);
+      await loadCategories();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update order', true);
+    } finally {
+      setSavingOrderId(null);
     }
   };
 
@@ -257,17 +366,21 @@ export default function AdminCategoriesPage() {
     }
   };
 
-  // Subcategory draft helpers
+  // Subcategory / child draft helpers
   const addSubcategoryDraft = () => {
-    setSubcategories((prev) => [
-      ...prev,
-      {
-        name: '',
-        slug: '',
-        image: '',
-        description: '',
-      },
-    ]);
+    setSubcategories((prev) => {
+      const nextOrder = prev.reduce((max, sc) => Math.max(max, Number(sc.sortOrder || 0)), 0) + 1;
+      return [
+        ...prev,
+        {
+          name: '',
+          slug: '',
+          image: '',
+          description: '',
+          sortOrder: nextOrder,
+        },
+      ];
+    });
     setTimeout(() => {
       if (modalScrollRef.current) {
         modalScrollRef.current.scrollTop = modalScrollRef.current.scrollHeight;
@@ -278,10 +391,15 @@ export default function AdminCategoriesPage() {
   const updateSubcategoryDraft = (index: number, field: keyof SubcategoryDraft, value: any) => {
     setSubcategories((prev) => {
       const next = [...prev];
-      next[index] = { ...next[index], [field]: value };
-      if (field === 'name' && (!next[index].slug || next[index].slug === generateSlug(next[index].name))) {
-        next[index].slug = generateSlug(value);
+      const current = next[index];
+      const updated = { ...current, [field]: value };
+      if (field === 'name') {
+        const prevAutoSlug = generateSlug(current.name || '');
+        if (!current.slug || current.slug === prevAutoSlug) {
+          updated.slug = generateSlug(String(value || ''));
+        }
       }
+      next[index] = updated;
       return next;
     });
   };
@@ -344,22 +462,30 @@ export default function AdminCategoriesPage() {
     setSaving(true);
     setError(null);
 
-    // Filter valid subcategories
-    const validSubcategories = subcategories
-      .filter((sc) => sc.name.trim())
-      .map((sc, i) => ({
-        id: sc.id,
-        name: sc.name.trim(),
-        slug: sc.slug.trim() || generateSlug(sc.name.trim()),
-        image: sc.image.trim(),
-        description: (sc.description || '').trim(),
-        sortOrder: i + 1,
-        active: true,
-      }));
+    const parsedSortOrder =
+      modalDepth === 1 && Number.isFinite(Number(sortOrder))
+        ? Math.max(0, Math.floor(Number(sortOrder)))
+        : 0;
+
+    // Filter valid direct children (for Level 1 Parent or Level 2 Subcategory)
+    const validSubcategories = modalDepth < 3
+      ? subcategories
+          .filter((sc) => sc.name.trim())
+          .map((sc) => ({
+            id: sc.id,
+            name: sc.name.trim(),
+            slug: sc.slug.trim() || generateSlug(sc.name.trim()),
+            image: sc.image.trim(),
+            description: (sc.description || '').trim(),
+            sortOrder: 0,
+            active: true,
+          }))
+      : undefined;
 
     try {
+      let savedCategory: Category | null = null;
       if (editingCategory) {
-        // PUT update existing parent category and its subcategories
+        // PUT update existing category and its direct child categories
         const res = await fetch('/api/categories', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -369,19 +495,29 @@ export default function AdminCategoriesPage() {
             slug: slug.trim() || generateSlug(name.trim()),
             description: description.trim(),
             image: image.trim(),
+            sortOrder: parsedSortOrder,
             active,
-            parentId: null,
-            subcategories: validSubcategories,
-            deletedSubcategoryIds,
+            parentId: modalParentId,
+            ...(validSubcategories !== undefined ? { subcategories: validSubcategories, deletedSubcategoryIds } : {}),
           }),
         });
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.error || 'Failed to update category');
         }
-        showToast('Parent category and subcategories updated successfully');
+        savedCategory = data as Category;
+        if (modalDepth === 1 && parsedSortOrder > 0) {
+          await resequenceParentOrders(editingCategory.id, parsedSortOrder);
+        }
+        showToast(
+          modalDepth === 1
+            ? 'Parent category and subcategories updated successfully'
+            : modalDepth === 2
+            ? 'Subcategory and brands / sub-types updated successfully'
+            : 'Brand / sub-type updated successfully'
+        );
       } else {
-        // POST create new parent category and its subcategories
+        // POST create new category and optional nested items
         const res = await fetch('/api/categories', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -390,22 +526,31 @@ export default function AdminCategoriesPage() {
             slug: slug.trim() || generateSlug(name.trim()),
             description: description.trim(),
             image: image.trim(),
+            sortOrder: parsedSortOrder,
             active,
-            parentId: null,
-            subcategories: validSubcategories,
+            parentId: modalParentId,
+            ...(validSubcategories !== undefined ? { subcategories: validSubcategories } : {}),
           }),
         });
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.error || 'Failed to create category');
         }
+        savedCategory = data as Category;
+        if (modalDepth === 1 && savedCategory?.id && parsedSortOrder > 0) {
+          await resequenceParentOrders(savedCategory.id, parsedSortOrder, [
+            ...categories,
+            savedCategory,
+          ]);
+        }
         showToast(
-          validSubcategories.length > 0
-            ? `Parent category and ${validSubcategories.length} subcategories created successfully`
-            : 'Parent category created successfully'
+          validSubcategories && validSubcategories.length > 0
+            ? `Category and ${validSubcategories.length} sub-items created successfully`
+            : 'Category created successfully'
         );
       }
 
+      clearClientRequestCache('/api/categories?active=true&tree=true');
       setModalOpen(false);
       loadCategories();
     } catch (err: unknown) {
@@ -443,22 +588,32 @@ export default function AdminCategoriesPage() {
     }));
   };
 
-  const parentCategories = categories.filter((category) => !category.parentId);
+  const parentCategories = sortCategoriesList(categories.filter((category) => !category.parentId));
   const getSubcategories = (parentCatId: string) =>
-    categories.filter((c) => c.parentId === parentCatId);
+    sortCategoriesList(categories.filter((c) => c.parentId === parentCatId));
+  const level2Subcategories = categories.filter((c) => c.parentId && categories.some((p) => !p.parentId && p.id === c.parentId));
+  const level2Ids = new Set(level2Subcategories.map((c) => c.id));
+  const level3ChildCategories = categories.filter((c) => c.parentId && level2Ids.has(c.parentId));
 
   const query = searchQuery.toLowerCase().trim();
-  const matchingParentIds = new Set(
-    categories
-      .filter(
-        (category) =>
-          category.parentId &&
-          (category.name.toLowerCase().includes(query) ||
-            category.slug.toLowerCase().includes(query) ||
-            category.description?.toLowerCase().includes(query))
-      )
-      .map((category) => category.parentId)
-  );
+  const matchingRootIds = new Set<string>();
+  if (query) {
+    categories.forEach((cat) => {
+      const matches =
+        cat.name.toLowerCase().includes(query) ||
+        cat.slug.toLowerCase().includes(query) ||
+        cat.description?.toLowerCase().includes(query);
+      if (matches) {
+        let cur: Category | undefined = cat;
+        while (cur?.parentId) {
+          const parent = categories.find((p) => p.id === cur!.parentId);
+          if (!parent) break;
+          cur = parent;
+        }
+        if (cur && !cur.parentId) matchingRootIds.add(cur.id);
+      }
+    });
+  }
 
   const filteredParents = parentCategories.filter(
     (parent) =>
@@ -466,7 +621,7 @@ export default function AdminCategoriesPage() {
       parent.name.toLowerCase().includes(query) ||
       parent.slug.toLowerCase().includes(query) ||
       parent.description?.toLowerCase().includes(query) ||
-      matchingParentIds.has(parent.id)
+      matchingRootIds.has(parent.id)
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredParents.length / itemsPerPage));
@@ -525,7 +680,10 @@ export default function AdminCategoriesPage() {
             Parents: {parentCategories.length}
           </span>
           <span className="bg-amber-50 text-amber-700 px-3 py-1.5 rounded-lg border border-amber-100 font-bold">
-            Subcategories: {categories.filter((category) => category.parentId).length}
+            Subcategories: {level2Subcategories.length}
+          </span>
+          <span className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg border border-indigo-100 font-bold">
+            Brands / Types: {level3ChildCategories.length}
           </span>
           <span className="bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg border border-emerald-100 font-bold">
             Active: {categories.filter((c) => c.active).length}
@@ -562,16 +720,18 @@ export default function AdminCategoriesPage() {
           <div className="w-full">
             {/* Structured Data Table with Smooth Scroll Container */}
             <div className="hidden md:block overflow-x-auto w-full">
-              <table className="w-full min-w-[780px] text-left text-sm text-gray-600 border-collapse table-fixed">
+              <table className="w-full min-w-[880px] text-left text-sm text-gray-600 border-collapse table-fixed">
                 <colgroup>
                   <col className="w-auto" />
-                  <col className="w-64" />
                   <col className="w-24" />
-                  <col className="w-48" />
+                  <col className="w-60" />
+                  <col className="w-24" />
+                  <col className="w-52" />
                 </colgroup>
                 <thead className="bg-[#FAF8F3] text-xs uppercase font-bold text-[#083028] border-b border-gray-200">
                   <tr>
                     <th className="px-5 py-3.5">Category Name &amp; Hierarchy</th>
+                    <th className="px-3 py-3.5 text-center">Order #</th>
                     <th className="px-4 py-3.5">Storefront URL</th>
                     <th className="px-4 py-3.5 text-center">Status</th>
                     <th className="px-5 py-3.5 text-right">Actions</th>
@@ -584,7 +744,7 @@ export default function AdminCategoriesPage() {
 
                     return (
                       <Fragment key={parent.id}>
-                        {/* Parent Category Row */}
+                        {/* Level 1: Parent Category Row */}
                         <tr className="bg-gray-50/60 hover:bg-gray-50 transition border-t border-gray-200">
                           <td className="px-5 py-3">
                             <div className="flex items-center gap-2.5">
@@ -638,6 +798,28 @@ export default function AdminCategoriesPage() {
                             </div>
                           </td>
 
+                          {/* Order Input */}
+                          <td className="px-3 py-3 text-center">
+                            <div className="inline-flex items-center justify-center">
+                              <input
+                                type="number"
+                                min={0}
+                                value={orderDrafts[parent.id] ?? ''}
+                                onChange={(e) => setOrderDrafts((prev) => ({ ...prev, [parent.id]: e.target.value }))}
+                                onBlur={() => handleInlineOrderSave(parent)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.currentTarget.blur();
+                                  }
+                                }}
+                                disabled={savingOrderId === parent.id}
+                                placeholder="—"
+                                title="Set display position (1 = 1st, 2 = 2nd, 3 = 3rd...) and press Enter or click away"
+                                className="w-14 px-2 py-1 text-center text-xs font-bold bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#083028]/30 focus:border-[#083028]"
+                              />
+                            </div>
+                          </td>
+
                           {/* Storefront Link */}
                           <td className="px-4 py-3">
                             <a
@@ -645,7 +827,7 @@ export default function AdminCategoriesPage() {
                               target="_blank"
                               rel="noreferrer"
                               title={`View /category?category=${parent.name}`}
-                              className="inline-flex items-center gap-1.5 font-mono text-[11px] text-gray-700 bg-gray-100 hover:bg-[#083028]/10 hover:text-[#083028] px-2.5 py-1 rounded-lg border border-gray-200 transition-colors max-w-[230px] truncate"
+                              className="inline-flex items-center gap-1.5 font-mono text-[11px] text-gray-700 bg-gray-100 hover:bg-[#083028]/10 hover:text-[#083028] px-2.5 py-1 rounded-lg border border-gray-200 transition-colors max-w-[220px] truncate"
                             >
                               <span className="truncate">/category?category={parent.name}</span>
                               <ExternalLink size={12} className="shrink-0 text-gray-400" />
@@ -669,7 +851,7 @@ export default function AdminCategoriesPage() {
                           <td className="px-5 py-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               <button
-                                onClick={() => handleAddSubcategoryClick(parent)}
+                                onClick={() => handleAddChildCategoryClick(parent)}
                                 title="Add Subcategory to this Parent"
                                 className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 rounded-lg border border-amber-200 transition"
                               >
@@ -677,7 +859,7 @@ export default function AdminCategoriesPage() {
                                 Subcategory
                               </button>
                               <button
-                                onClick={() => openEditParentModal(parent)}
+                                onClick={() => handleEditCategoryClick(parent)}
                                 title="Edit Parent Category & Subcategories"
                                 className="p-1.5 rounded-lg text-gray-500 hover:text-[#083028] hover:bg-gray-100 transition-colors"
                               >
@@ -694,86 +876,206 @@ export default function AdminCategoriesPage() {
                           </td>
                         </tr>
 
-                        {/* Nested Subcategories Rows */}
+                        {/* Level 2: Nested Subcategories Rows */}
                         {isExpanded &&
-                          subs.map((sub) => (
-                            <tr key={sub.id} className="bg-white hover:bg-amber-50/25 transition border-t border-gray-100">
-                              <td className="px-5 py-2.5 pl-11">
-                                <div className="flex items-center gap-2.5">
-                                  <CornerDownRight size={15} className="text-amber-500 shrink-0" />
-                                  <div className="w-9 h-9 rounded-xl overflow-hidden bg-gray-100 relative shrink-0 border border-gray-200 shadow-2xs">
-                                    {sub.image ? (
-                                      <Image
-                                        src={sub.image}
-                                        alt={sub.name}
-                                        fill
-                                        className="object-cover"
-                                      />
-                                    ) : (
-                                      <div className="w-full h-full flex items-center justify-center text-amber-700 font-bold text-xs bg-amber-50">
-                                        {sub.name[0]}
+                          subs.map((sub) => {
+                            const grandChildren = getSubcategories(sub.id);
+                            const isSubExpanded = expandedParents[sub.id] !== false;
+
+                            return (
+                              <Fragment key={sub.id}>
+                                <tr className="bg-white hover:bg-amber-50/25 transition border-t border-gray-100">
+                                  <td className="px-5 py-2.5 pl-10">
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleExpand(sub.id)}
+                                        className="p-0.5 rounded hover:bg-amber-100 text-gray-400 transition shrink-0"
+                                        title={isSubExpanded ? 'Collapse child categories' : 'Expand child categories'}
+                                      >
+                                        {grandChildren.length > 0 ? (
+                                          isSubExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />
+                                        ) : (
+                                          <CornerDownRight size={14} className="text-amber-500" />
+                                        )}
+                                      </button>
+                                      <div className="w-9 h-9 rounded-xl overflow-hidden bg-gray-100 relative shrink-0 border border-gray-200 shadow-2xs">
+                                        {sub.image ? (
+                                          <Image
+                                            src={sub.image}
+                                            alt={sub.name}
+                                            fill
+                                            className="object-cover"
+                                          />
+                                        ) : (
+                                          <div className="w-full h-full flex items-center justify-center text-amber-700 font-bold text-xs bg-amber-50">
+                                            {sub.name[0]}
+                                          </div>
+                                        )}
                                       </div>
-                                    )}
-                                  </div>
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <p className="font-bold text-gray-800 text-xs sm:text-sm truncate">{sub.name}</p>
-                                      <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200">
-                                        ↳ {parent.name}
-                                      </span>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <p className="font-bold text-gray-800 text-xs sm:text-sm truncate">{sub.name}</p>
+                                          <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                                            ↳ {parent.name}
+                                          </span>
+                                          {grandChildren.length > 0 && (
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                              {grandChildren.length} {grandChildren.length === 1 ? 'Brand / Type' : 'Brands / Types'}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-[10px] text-gray-400 font-mono mt-0.5">ID: {sub.id}</p>
+                                      </div>
                                     </div>
-                                    <p className="text-[10px] text-gray-400 font-mono mt-0.5">ID: {sub.id}</p>
-                                  </div>
-                                </div>
-                              </td>
+                                  </td>
 
-                              <td className="px-4 py-2.5">
-                                <a
-                                  href={`/category?category=${encodeURIComponent(parent.name)}&subcategory=${encodeURIComponent(sub.name)}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  title={`View /category?category=${parent.name}&subcategory=${sub.name}`}
-                                  className="inline-flex items-center gap-1.5 font-mono text-[11px] text-gray-600 bg-gray-50 hover:bg-amber-50 hover:text-amber-900 px-2.5 py-0.5 rounded-lg border border-gray-200 transition-colors max-w-[230px] truncate"
-                                >
-                                  <span className="truncate">
-                                    /category?...&amp;sub={sub.name}
-                                  </span>
-                                  <ExternalLink size={11} className="shrink-0 text-amber-600" />
-                                </a>
-                              </td>
+                                  <td className="px-3 py-2.5 text-center">
+                                    <span className="text-xs text-gray-300" title="Display order applies to parent categories only">—</span>
+                                  </td>
 
-                              <td className="px-4 py-2.5 text-center">
-                                {sub.active ? (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    <CheckCircle size={10} /> Active
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200">
-                                    <XCircle size={10} /> Inactive
-                                  </span>
-                                )}
-                              </td>
+                                  <td className="px-4 py-2.5">
+                                    <a
+                                      href={`/category?category=${encodeURIComponent(parent.name)}&subcategory=${encodeURIComponent(sub.name)}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      title={`View /category?category=${parent.name}&subcategory=${sub.name}`}
+                                      className="inline-flex items-center gap-1.5 font-mono text-[11px] text-gray-600 bg-gray-50 hover:bg-amber-50 hover:text-amber-900 px-2.5 py-0.5 rounded-lg border border-gray-200 transition-colors max-w-[220px] truncate"
+                                    >
+                                      <span className="truncate">
+                                        /category?...&amp;sub={sub.name}
+                                      </span>
+                                      <ExternalLink size={11} className="shrink-0 text-amber-600" />
+                                    </a>
+                                  </td>
 
-                              <td className="px-5 py-2.5 text-right">
-                                <div className="flex items-center justify-end gap-1.5">
-                                  <button
-                                    onClick={() => handleEditSubcategoryClick(sub)}
-                                    title="Edit Subcategory"
-                                    className="p-1.5 rounded-lg text-gray-400 hover:text-[#083028] hover:bg-gray-100 transition-colors"
-                                  >
-                                    <Edit2 size={14} />
-                                  </button>
-                                  <button
-                                    onClick={() => handleDelete(sub.id, sub.name)}
-                                    title="Delete Subcategory"
-                                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
+                                  <td className="px-4 py-2.5 text-center">
+                                    {sub.active ? (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        <CheckCircle size={10} /> Active
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200">
+                                        <XCircle size={10} /> Inactive
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  <td className="px-5 py-2.5 text-right">
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      <button
+                                        onClick={() => handleAddChildCategoryClick(sub)}
+                                        title={`Add Brand / Sub-Type under ${sub.name}`}
+                                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-2 py-1 rounded-lg border border-indigo-200 transition whitespace-nowrap"
+                                      >
+                                        <Plus size={12} />
+                                        Brand / Type
+                                      </button>
+                                      <button
+                                        onClick={() => handleEditCategoryClick(sub)}
+                                        title="Edit Subcategory & Brands / Sub-Types"
+                                        className="p-1.5 rounded-lg text-gray-400 hover:text-[#083028] hover:bg-gray-100 transition-colors"
+                                      >
+                                        <Edit2 size={14} />
+                                      </button>
+                                      <button
+                                        onClick={() => handleDelete(sub.id, sub.name)}
+                                        title="Delete Subcategory"
+                                        className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+
+                                {/* Level 3: Nested Child / Brand Categories Rows */}
+                                {isSubExpanded &&
+                                  grandChildren.map((child) => (
+                                    <tr key={child.id} className="bg-indigo-50/15 hover:bg-indigo-50/35 transition border-t border-gray-100">
+                                      <td className="px-5 py-2 pl-20">
+                                        <div className="flex items-center gap-2.5">
+                                          <CornerDownRight size={14} className="text-indigo-500 shrink-0" />
+                                          <div className="w-8 h-8 rounded-lg overflow-hidden bg-gray-100 relative shrink-0 border border-indigo-100 shadow-2xs">
+                                            {child.image ? (
+                                              <Image
+                                                src={child.image}
+                                                alt={child.name}
+                                                fill
+                                                className="object-cover"
+                                              />
+                                            ) : (
+                                              <div className="w-full h-full flex items-center justify-center text-indigo-700 font-bold text-xs bg-indigo-50">
+                                                {child.name[0]}
+                                              </div>
+                                            )}
+                                          </div>
+                                          <div className="min-w-0">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                              <p className="font-bold text-gray-800 text-xs truncate">{child.name}</p>
+                                              <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                ↳ {sub.name}
+                                              </span>
+                                            </div>
+                                            <p className="text-[10px] text-gray-400 font-mono mt-0.5">ID: {child.id}</p>
+                                          </div>
+                                        </div>
+                                      </td>
+
+                                      <td className="px-3 py-2 text-center">
+                                        <span className="text-xs text-gray-300">—</span>
+                                      </td>
+
+                                      <td className="px-4 py-2">
+                                        <a
+                                          href={`/category?category=${encodeURIComponent(parent.name)}&subcategory=${encodeURIComponent(sub.name)}&type=${encodeURIComponent(child.name)}`}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          title={`View /category?category=${parent.name}&subcategory=${sub.name}&type=${child.name}`}
+                                          className="inline-flex items-center gap-1.5 font-mono text-[10px] text-indigo-700 bg-white hover:bg-indigo-50 px-2.5 py-0.5 rounded-lg border border-indigo-200 transition-colors max-w-[220px] truncate"
+                                        >
+                                          <span className="truncate">
+                                            /category?...&amp;type={child.name}
+                                          </span>
+                                          <ExternalLink size={11} className="shrink-0 text-indigo-500" />
+                                        </a>
+                                      </td>
+
+                                      <td className="px-4 py-2 text-center">
+                                        {child.active ? (
+                                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            <CheckCircle size={10} /> Active
+                                          </span>
+                                        ) : (
+                                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200">
+                                            <XCircle size={10} /> Inactive
+                                          </span>
+                                        )}
+                                      </td>
+
+                                      <td className="px-5 py-2 text-right">
+                                        <div className="flex items-center justify-end gap-1.5">
+                                          <button
+                                            onClick={() => handleEditCategoryClick(child)}
+                                            title="Edit Brand / Sub-Type"
+                                            className="p-1.5 rounded-lg text-gray-400 hover:text-[#083028] hover:bg-gray-100 transition-colors"
+                                          >
+                                            <Edit2 size={14} />
+                                          </button>
+                                          <button
+                                            onClick={() => handleDelete(child.id, child.name)}
+                                            title="Delete Brand / Sub-Type"
+                                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                          >
+                                            <Trash2 size={14} />
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ))}
+                              </Fragment>
+                            );
+                          })}
                       </Fragment>
                     );
                   })}
@@ -822,9 +1124,22 @@ export default function AdminCategoriesPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <input
+                          type="number"
+                          min={0}
+                          value={orderDrafts[parent.id] ?? ''}
+                          onChange={(e) => setOrderDrafts((prev) => ({ ...prev, [parent.id]: e.target.value }))}
+                          onBlur={() => handleInlineOrderSave(parent)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                          }}
+                          placeholder="#"
+                          title="Order"
+                          className="w-11 px-1.5 py-1 text-center text-xs font-bold bg-gray-50 border border-gray-200 rounded-lg"
+                        />
                         <button
-                          onClick={() => openEditParentModal(parent)}
+                          onClick={() => handleEditCategoryClick(parent)}
                           title="Edit Parent"
                           className="p-1.5 text-gray-500 hover:bg-gray-100 rounded-lg"
                         >
@@ -844,7 +1159,7 @@ export default function AdminCategoriesPage() {
                     <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={() => handleAddSubcategoryClick(parent)}
+                          onClick={() => handleAddChildCategoryClick(parent)}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 rounded-lg border border-amber-200"
                         >
                           <Plus size={13} /> Add Subcategory
@@ -871,55 +1186,96 @@ export default function AdminCategoriesPage() {
                       )}
                     </div>
 
-                    {/* Mobile Subcategories List */}
+                    {/* Mobile Subcategories & Level-3 Children List */}
                     {isExpanded && subs.length > 0 && (
-                      <div className="pl-2 sm:pl-3 border-l-2 border-amber-200 space-y-1.5 pt-1">
-                        {subs.map((sub) => (
-                          <div
-                            key={sub.id}
-                            className="bg-gray-50/80 p-2 sm:p-2.5 rounded-xl flex items-center justify-between gap-2 border border-gray-100"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <div className="w-8 h-8 rounded-lg overflow-hidden bg-gray-200 relative shrink-0">
-                                {sub.image ? (
-                                  <Image src={sub.image} alt={sub.name} fill className="object-cover" />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center text-amber-800 font-bold text-xs bg-amber-100">
-                                    {sub.name[0]}
+                      <div className="pl-2 sm:pl-3 border-l-2 border-amber-200 space-y-2 pt-1">
+                        {subs.map((sub) => {
+                          const grandChildren = getSubcategories(sub.id);
+                          return (
+                            <div key={sub.id} className="space-y-1.5">
+                              <div className="bg-gray-50/80 p-2 sm:p-2.5 rounded-xl flex items-center justify-between gap-2 border border-gray-100">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="w-8 h-8 rounded-lg overflow-hidden bg-gray-200 relative shrink-0">
+                                    {sub.image ? (
+                                      <Image src={sub.image} alt={sub.name} fill className="object-cover" />
+                                    ) : (
+                                      <div className="w-full h-full flex items-center justify-center text-amber-800 font-bold text-xs bg-amber-100">
+                                        {sub.name[0]}
+                                      </div>
+                                    )}
                                   </div>
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-gray-800 truncate">{sub.name}</p>
-                                <a
-                                  href={`/category?category=${encodeURIComponent(parent.name)}&subcategory=${encodeURIComponent(sub.name)}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-[10px] text-amber-700 hover:underline flex items-center gap-1"
-                                >
-                                  View on store <ExternalLink size={9} />
-                                </a>
-                              </div>
-                            </div>
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-gray-800 truncate">{sub.name}</p>
+                                    <a
+                                      href={`/category?category=${encodeURIComponent(parent.name)}&subcategory=${encodeURIComponent(sub.name)}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="text-[10px] text-amber-700 hover:underline flex items-center gap-1"
+                                    >
+                                      View on store <ExternalLink size={9} />
+                                    </a>
+                                  </div>
+                                </div>
 
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                onClick={() => handleEditSubcategoryClick(sub)}
-                                title="Edit Subcategory"
-                                className="p-1 text-gray-500 hover:text-gray-800"
-                              >
-                                <Edit2 size={13} />
-                              </button>
-                              <button
-                                onClick={() => handleDelete(sub.id, sub.name)}
-                                title="Delete Subcategory"
-                                className="p-1 text-red-500 hover:text-red-700"
-                              >
-                                <Trash2 size={13} />
-                              </button>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    onClick={() => handleAddChildCategoryClick(sub)}
+                                    title={`Add Brand / Type under ${sub.name}`}
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-1 rounded-md border border-indigo-200 whitespace-nowrap"
+                                  >
+                                    <Plus size={11} /> Brand / Type
+                                  </button>
+                                  <button
+                                    onClick={() => handleEditCategoryClick(sub)}
+                                    title="Edit Subcategory"
+                                    className="p-1 text-gray-500 hover:text-gray-800"
+                                  >
+                                    <Edit2 size={13} />
+                                  </button>
+                                  <button
+                                    onClick={() => handleDelete(sub.id, sub.name)}
+                                    title="Delete Subcategory"
+                                    className="p-1 text-red-500 hover:text-red-700"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {grandChildren.length > 0 && (
+                                <div className="pl-3 border-l-2 border-indigo-200 space-y-1">
+                                  {grandChildren.map((child) => (
+                                    <div
+                                      key={child.id}
+                                      className="bg-indigo-50/40 p-2 rounded-lg flex items-center justify-between gap-2 border border-indigo-100"
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <CornerDownRight size={12} className="text-indigo-500 shrink-0" />
+                                        <span className="text-[11px] font-bold text-gray-800 truncate">{child.name}</span>
+                                      </div>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                          onClick={() => handleEditCategoryClick(child)}
+                                          title="Edit Brand / Sub-Type"
+                                          className="p-1 text-gray-500 hover:text-gray-800"
+                                        >
+                                          <Edit2 size={12} />
+                                        </button>
+                                        <button
+                                          onClick={() => handleDelete(child.id, child.name)}
+                                          title="Delete Brand / Sub-Type"
+                                          className="p-1 text-red-500 hover:text-red-700"
+                                        >
+                                          <Trash2 size={12} />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -991,12 +1347,20 @@ export default function AdminCategoriesPage() {
             <div className="flex items-center justify-between px-5 sm:px-7 py-4 sm:py-5 border-b border-gray-100 bg-[#FAF8F3]/60 shrink-0">
               <div>
                 <h3 className="text-base sm:text-lg font-bold text-gray-900">
-                  {editingCategory ? `Edit Category: ${editingCategory.name}` : 'Create Parent Category'}
+                  {editingCategory
+                    ? modalDepth === 2
+                      ? `Edit Subcategory: ${editingCategory.name}`
+                      : modalDepth === 3
+                      ? `Edit Brand / Sub-Type: ${editingCategory.name}`
+                      : `Edit Category: ${editingCategory.name}`
+                    : 'Create Parent Category'}
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {editingCategory
-                    ? 'Update parent category details and manage its subcategories below.'
-                    : 'Add a new parent category and its subcategories.'}
+                  {modalDepth === 1
+                    ? 'Update parent category details, display order, and its subcategories below.'
+                    : modalDepth === 2
+                    ? 'Update subcategory details, display order, and add brands or sub-types (e.g. Amul, Macho) below.'
+                    : 'Update brand / sub-type details and display order.'}
                 </p>
               </div>
               <button
@@ -1021,9 +1385,9 @@ export default function AdminCategoriesPage() {
               )}
 
               <form id="category-form" onSubmit={handleSave} className="space-y-4">
-                {/* Category Name & Slug */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                  <div>
+                {/* Category Name, Slug & Display Order */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4">
+                  <div className="sm:col-span-5">
                     <label className="text-xs font-bold text-gray-700 mb-1 block">
                       Category Name <span className="text-red-500">*</span>
                     </label>
@@ -1032,12 +1396,12 @@ export default function AdminCategoriesPage() {
                       required
                       value={name}
                       onChange={(e) => handleNameChange(e.target.value)}
-                      placeholder="e.g., Sarees, Suits, Men Fashion"
+                      placeholder="e.g., Men's Fashion, Undergarments, Amul"
                       className="w-full px-4 py-2.5 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#083028]/20 focus:border-[#083028] transition font-medium text-gray-800"
                     />
                   </div>
 
-                  <div>
+                  <div className={modalDepth === 1 ? 'sm:col-span-4' : 'sm:col-span-7'}>
                     <label className="text-xs font-bold text-gray-700 mb-1 block">
                       URL Slug
                     </label>
@@ -1045,10 +1409,27 @@ export default function AdminCategoriesPage() {
                       type="text"
                       value={slug}
                       onChange={(e) => setSlug(e.target.value)}
-                      placeholder="e.g., sarees, suits"
+                      placeholder="e.g., mens-fashion"
                       className="w-full px-4 py-2.5 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#083028]/20 focus:border-[#083028] transition font-mono text-xs text-gray-700"
                     />
                   </div>
+
+                  {modalDepth === 1 && (
+                    <div className="sm:col-span-3">
+                      <label className="text-xs font-bold text-gray-700 mb-1 block">
+                        Display Order #
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={sortOrder}
+                        onChange={(e) => setSortOrder(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+                        placeholder="1, 2, 3..."
+                        title="1 = First, 2 = Second, 3 = Third on storefront"
+                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#083028]/20 focus:border-[#083028] transition font-bold text-gray-800"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Category Image Upload */}
@@ -1202,32 +1583,41 @@ export default function AdminCategoriesPage() {
                 </div>
 
                 {/* ═══════════════════════════════════════════════════════════════ */}
-                {/* SUBCATEGORIES SECTION (Existing + New Drafts)                 */}
+                {/* NESTED CATEGORIES SECTION (Subcategories for L1, Brands/Types for L2) */}
                 {/* ═══════════════════════════════════════════════════════════════ */}
+                {modalDepth < 3 && (
                 <div className="pt-4 border-t border-gray-200">
                   <div className="flex items-center justify-between mb-3">
                     <div>
                       <h4 className="text-xs sm:text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                        <Layers size={16} className="text-amber-600" />
-                        Subcategories ({subcategories.length})
+                        <Layers size={16} className={modalDepth === 2 ? 'text-indigo-600' : 'text-amber-600'} />
+                        {modalDepth === 2 ? `Brands / Sub-Types (${subcategories.length})` : `Subcategories (${subcategories.length})`}
                       </h4>
                       <p className="text-[11px] text-gray-500">
-                        View, update old subcategories or add new subcategories with custom images.
+                        {modalDepth === 2
+                          ? 'Add or manage brands / sub-types under this subcategory (e.g. Amul, Macho).'
+                          : 'View, update old subcategories or add new subcategories with custom images and order.'}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={addSubcategoryDraft}
-                      className="inline-flex items-center gap-1 text-xs font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 px-3 py-1.5 rounded-xl transition shadow-2xs"
+                      className={`inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-xl transition shadow-2xs border ${
+                        modalDepth === 2
+                          ? 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border-indigo-200'
+                          : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border-amber-200'
+                      }`}
                     >
-                      <Plus size={14} /> Add Subcategory
+                      <Plus size={14} /> {modalDepth === 2 ? 'Add Brand / Type' : 'Add Subcategory'}
                     </button>
                   </div>
 
                   {subcategories.length === 0 ? (
                     <div className="border border-dashed border-gray-200 rounded-2xl p-5 text-center bg-gray-50/50">
                       <p className="text-xs text-gray-500">
-                        No subcategories attached yet. Click <strong className="text-gray-700">&quot;+ Add Subcategory&quot;</strong> above to create one.
+                        {modalDepth === 2
+                          ? <>No brands / sub-types attached yet. Click <strong className="text-gray-700">&quot;+ Add Brand / Type&quot;</strong> above to add brands or types.</>
+                          : <>No subcategories attached yet. Click <strong className="text-gray-700">&quot;+ Add Subcategory&quot;</strong> above to create one.</>}
                       </p>
                     </div>
                   ) : (
@@ -1237,40 +1627,46 @@ export default function AdminCategoriesPage() {
                           key={subDraft.id || `draft-${idx}`}
                           className={`p-3 sm:p-4 rounded-2xl border transition-all ${
                             subDraft.id
-                              ? 'bg-amber-50/20 border-amber-200/80 shadow-2xs'
+                              ? modalDepth === 2
+                                ? 'bg-indigo-50/20 border-indigo-200/80 shadow-2xs'
+                                : 'bg-amber-50/20 border-amber-200/80 shadow-2xs'
                               : 'bg-white border-dashed border-[#083028]/30 shadow-2xs'
                           }`}
                         >
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1.5 bg-amber-100/70 text-amber-800">
-                              {subDraft.id ? `Existing Subcategory #${idx + 1}` : `New Subcategory #${idx + 1}`}
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1.5 ${
+                              modalDepth === 2 ? 'bg-indigo-100/70 text-indigo-800' : 'bg-amber-100/70 text-amber-800'
+                            }`}>
+                              {subDraft.id
+                                ? `Existing ${modalDepth === 2 ? 'Brand / Type' : 'Subcategory'} #${idx + 1}`
+                                : `New ${modalDepth === 2 ? 'Brand / Type' : 'Subcategory'} #${idx + 1}`}
                             </span>
                             <button
                               type="button"
                               onClick={() => removeSubcategoryDraft(idx)}
                               className="text-gray-400 hover:text-red-600 p-1 rounded-lg hover:bg-red-50 transition"
-                              title="Delete this subcategory"
+                              title="Delete this item"
                             >
                               <Trash2 size={14} />
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                            <div className="sm:col-span-5">
                               <label className="text-[11px] font-bold text-gray-700 block mb-1">
-                                Subcategory Name <span className="text-red-500">*</span>
+                                {modalDepth === 2 ? 'Brand / Type Name' : 'Subcategory Name'} <span className="text-red-500">*</span>
                               </label>
                               <input
                                 type="text"
                                 required
                                 value={subDraft.name}
                                 onChange={(e) => updateSubcategoryDraft(idx, 'name', e.target.value)}
-                                placeholder="e.g., Banarasi Sarees, Cotton Sarees"
+                                placeholder={modalDepth === 2 ? 'e.g., Amul, Macho' : 'e.g., Undergarments, Banarasi Sarees'}
                                 className="w-full px-3 py-1.5 text-xs bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#083028]/20 focus:border-[#083028] font-medium text-gray-800"
                               />
                             </div>
 
-                            <div>
+                            <div className="sm:col-span-6">
                               <label className="text-[11px] font-bold text-gray-700 block mb-1">
                                 Slug
                               </label>
@@ -1278,7 +1674,7 @@ export default function AdminCategoriesPage() {
                                 type="text"
                                 value={subDraft.slug}
                                 onChange={(e) => updateSubcategoryDraft(idx, 'slug', e.target.value)}
-                                placeholder="e.g., banarasi-sarees"
+                                placeholder="e.g., amul, undergarments"
                                 className="w-full px-3 py-1.5 text-xs bg-white border border-gray-200 rounded-xl font-mono text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#083028]/20 focus:border-[#083028]"
                               />
                             </div>
@@ -1287,7 +1683,7 @@ export default function AdminCategoriesPage() {
                           {/* Subcategory Image Upload */}
                           <div className="mt-3">
                             <label className="text-[11px] font-bold text-gray-700 block mb-1">
-                              Subcategory Image
+                              Image
                             </label>
                             <div className="flex items-center gap-3">
                               {subDraft.image ? (
@@ -1342,17 +1738,22 @@ export default function AdminCategoriesPage() {
                         </div>
                       ))}
 
-                      {/* Bottom Add Subcategory button for easy access */}
+                      {/* Bottom Add button for easy access */}
                       <button
                         type="button"
                         onClick={addSubcategoryDraft}
-                        className="w-full py-2.5 border-2 border-dashed border-amber-300 hover:border-amber-400 bg-amber-50/50 hover:bg-amber-50 rounded-2xl text-xs font-bold text-amber-800 flex items-center justify-center gap-1.5 transition"
+                        className={`w-full py-2.5 border-2 border-dashed rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                          modalDepth === 2
+                            ? 'border-indigo-300 hover:border-indigo-400 bg-indigo-50/50 hover:bg-indigo-50 text-indigo-800'
+                            : 'border-amber-300 hover:border-amber-400 bg-amber-50/50 hover:bg-amber-50 text-amber-800'
+                        }`}
                       >
-                        <Plus size={15} /> Add Another Subcategory
+                        <Plus size={15} /> {modalDepth === 2 ? 'Add Another Brand / Type' : 'Add Another Subcategory'}
                       </button>
                     </div>
                   )}
                 </div>
+                )}
               </form>
             </div>
 

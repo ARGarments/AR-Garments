@@ -11,9 +11,10 @@ function BottomWidgetsNavInner() {
   const searchParams = useSearchParams();
   const { totalCount } = useCart();
 
-  // Hide on admin, login, and signup routes
+  // Hide on admin, login, signup, and product details routes
   if (
     pathname.startsWith('/admin') ||
+    pathname.startsWith('/product') ||
     pathname === '/login' ||
     pathname === '/register'
   ) {

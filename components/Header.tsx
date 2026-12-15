@@ -10,6 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 import SearchModal from '@/components/SearchModal';
+import UserNotificationBell from '@/components/UserNotificationBell';
 import { fetchJson } from '@/lib/clientRequest';
 
 interface NavCategory {
@@ -22,7 +23,11 @@ interface NavCategory {
 interface CategoryApiRow {
   id: string;
   name: string;
-  children?: Array<{ id: string; name: string }>;
+  children?: Array<{
+    id: string;
+    name: string;
+    children?: Array<{ id: string; name: string }>;
+  }>;
 }
 
 const DEFAULT_CATEGORIES: NavCategory[] = [
@@ -198,6 +203,11 @@ export default function Header({ categoryMobileMode }: HeaderProps) {
               id: child.id,
               name: child.name,
               href: `/category?category=${encodeURIComponent(c.name)}&subcategory=${encodeURIComponent(child.name)}`,
+              children: (child.children || []).map((grandChild) => ({
+                id: grandChild.id,
+                name: grandChild.name,
+                href: `/category?category=${encodeURIComponent(c.name)}&subcategory=${encodeURIComponent(child.name)}&type=${encodeURIComponent(grandChild.name)}`,
+              })),
             })),
           }));
           setCategories(mapped);
@@ -281,13 +291,27 @@ export default function Header({ categoryMobileMode }: HeaderProps) {
                         {(category.children || []).length > 0 && (
                           <div className="mt-1.5 space-y-1">
                             {(category.children || []).slice(0, 6).map((subcategory) => (
-                              <Link
-                                key={subcategory.id || subcategory.name}
-                                href={subcategory.href}
-                                className="block truncate py-0.5 text-xs font-medium text-gray-600 hover:text-[#083028] hover:underline"
-                              >
-                                {subcategory.name}
-                              </Link>
+                              <div key={subcategory.id || subcategory.name}>
+                                <Link
+                                  href={subcategory.href}
+                                  className="block truncate py-0.5 text-xs font-semibold text-gray-700 hover:text-[#083028] hover:underline"
+                                >
+                                  {subcategory.name}
+                                </Link>
+                                {(subcategory.children || []).length > 0 && (
+                                  <div className="pl-2.5 flex flex-wrap gap-1 mt-0.5 mb-1">
+                                    {(subcategory.children || []).slice(0, 6).map((grandChild) => (
+                                      <Link
+                                        key={grandChild.id || grandChild.name}
+                                        href={grandChild.href}
+                                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 hover:bg-[#083028] text-gray-700 hover:text-white transition-colors"
+                                      >
+                                        {grandChild.name}
+                                      </Link>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
                             ))}
                           </div>
                         )}
@@ -371,6 +395,9 @@ export default function Header({ categoryMobileMode }: HeaderProps) {
                 </span>
               )}
             </Link>
+
+            {/* Restock Notifications Bell */}
+            <UserNotificationBell />
 
             {/* User Account Button */}
             <Link

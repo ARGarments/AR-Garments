@@ -4,29 +4,33 @@ import { useState, useEffect } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Image from 'next/image';
 import { HeroSlide, defaultHeroSlides } from '@/lib/adminData';
-import { fetchJson } from '@/lib/clientRequest';
 
-export default function Hero() {
-  // Start with fallback slides immediately — no waiting, no blank screen
-  const [slides, setSlides] = useState<HeroSlide[]>(defaultHeroSlides);
+export default function Hero({ initialSlides }: { initialSlides?: HeroSlide[] }) {
+  // Start with SSR/fallback slides immediately — no waiting, no blank screen
+  const [slides, setSlides] = useState<HeroSlide[]>(
+    initialSlides && initialSlides.length > 0 ? initialSlides : defaultHeroSlides
+  );
   const [currentSlide, setCurrentSlide] = useState(0);
 
   useEffect(() => {
-    fetchJson<Record<string, unknown>[]>('/api/hero-slides', { ttlMs: 30000 })
+    fetch('/api/hero-slides', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!Array.isArray(data) || data.length === 0) return; // keep fallback
         const mapped: HeroSlide[] = data.map((d: Record<string, unknown>) => ({
           id: d.id as string,
-          title: d.title as string,
-          subtitle: d.subtitle as string,
-          buttonText: d.button_text as string,
-          buttonLink: d.button_link as string,
-          image: d.image as string,
-          label: d.label as string,
-          active: d.active as boolean,
-          order: d.sort_order as number,
+          title: (d.title as string) || '',
+          subtitle: (d.subtitle as string) || '',
+          buttonText: (d.button_text as string) || 'Shop Now',
+          buttonLink: (d.button_link as string) || '/category',
+          image: (d.image as string) || '',
+          label: (d.label as string) || '',
+          active: d.active !== false,
+          order: typeof d.sort_order === 'number' ? d.sort_order : 0,
         }));
-        const active = mapped.filter((s) => s.active).sort((a, b) => a.order - b.order);
+        const active = mapped
+          .filter((s) => s.active && s.image && !s.image.startsWith('blob:'))
+          .sort((a, b) => a.order - b.order);
         if (active.length > 0) {
           setSlides(active);
           setCurrentSlide(0);
