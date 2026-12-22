@@ -61,7 +61,7 @@ export function OutOfStockCardActions({
             variantId,
           });
         }}
-        className={`w-full py-2 sm:py-2.5 px-2 rounded-lg text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wide transition-all duration-200 flex items-center justify-center gap-1.5 shadow-xs ${
+        className={`w-full py-2 sm:py-2.5 px-1.5 sm:px-2.5 rounded-lg text-[9px] min-[375px]:text-[9.5px] sm:text-[11px] font-extrabold uppercase tracking-tight sm:tracking-wide transition-all duration-200 flex items-center justify-center gap-1 sm:gap-1.5 shadow-xs whitespace-nowrap overflow-hidden ${
           isRequested
             ? 'bg-emerald-50 text-[#083028] border border-emerald-300 cursor-default'
             : 'bg-[#083028] hover:bg-[#051e19] text-white'
@@ -69,18 +69,18 @@ export function OutOfStockCardActions({
       >
         {isSubmitting ? (
           <>
-            <Loader2 size={13} className="animate-spin shrink-0" />
-            <span>Saving...</span>
+            <Loader2 size={12} className="animate-spin shrink-0 sm:w-[13px] sm:h-[13px]" />
+            <span className="whitespace-nowrap">Saving...</span>
           </>
         ) : isRequested ? (
           <>
-            <Check size={13} className="shrink-0" />
-            <span>Notify Requested</span>
+            <Check size={12} className="shrink-0 sm:w-[13px] sm:h-[13px]" />
+            <span className="whitespace-nowrap">Notify Requested</span>
           </>
         ) : (
           <>
-            <Bell size={13} className="shrink-0" />
-            <span className="truncate">Notify Me When Available</span>
+            <Bell size={12} className="shrink-0 sm:w-[13px] sm:h-[13px]" />
+            <span className="truncate whitespace-nowrap">Notify Me When Available</span>
           </>
         )}
       </button>

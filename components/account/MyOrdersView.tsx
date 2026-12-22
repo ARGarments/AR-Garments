@@ -156,10 +156,12 @@ export default function MyOrdersView({
     const remainingWholeDays = Math.max(1, Math.ceil(remainingDaysExact));
     const currentReturnStatus = order.returnStatus || 'none';
 
+    // Return window & return option appear ONLY after order is Delivered
     const isDeliveredReturnable =
       order.status === 'Delivered' && currentReturnStatus === 'none' && isWithinWindow;
-    const isPreDispatchReturnable = canCustomerCancelOrder(order.status);
-    const canReturnAction = isDeliveredReturnable || isPreDispatchReturnable;
+    // Cancel option appears ONLY before dispatch/delivery (Pending, Confirmed, Processing)
+    const isPreDispatchCancellable = canCustomerCancelOrder(order.status);
+    const canReturnAction = isDeliveredReturnable;
     const actionType: 'return' | 'cancel' = isDeliveredReturnable ? 'return' : 'cancel';
 
     return {
@@ -169,7 +171,8 @@ export default function MyOrdersView({
       remainingWholeDays,
       currentReturnStatus,
       isDeliveredReturnable,
-      isPreDispatchReturnable,
+      isPreDispatchReturnable: isPreDispatchCancellable,
+      isPreDispatchCancellable,
       canReturnAction,
       actionType,
     };
@@ -272,7 +275,7 @@ export default function MyOrdersView({
 
   const openSingleOrderReturn = (order: Order, specificItem?: OrderItem) => {
     const meta = getOrderReturnMeta(order);
-    if (!meta.canReturnAction) return;
+    if (!meta.isDeliveredReturnable && !meta.isPreDispatchCancellable) return;
     const targetItems: ReturnItemSelection[] = specificItem
       ? [
           {
@@ -294,7 +297,7 @@ export default function MyOrdersView({
     setReturnModalTargets([
       {
         orderId: order.id,
-        actionType: meta.actionType,
+        actionType: meta.isDeliveredReturnable ? 'return' : 'cancel',
         items: targetItems,
       },
     ]);
@@ -605,7 +608,7 @@ export default function MyOrdersView({
                             >
                               {meta.currentReturnStatus !== 'none'
                                 ? `Return ${meta.currentReturnStatus}`
-                                : 'Returned / Cancelled'}
+                                : 'Order Cancelled'}
                             </span>
                             {(order.returnRequestedAt || order.cancelledAt) && (
                               <span className="text-[10px] text-gray-600">
@@ -702,12 +705,12 @@ export default function MyOrdersView({
                             </div>
                           </div>
 
-                          {/* Right Controls: Multi-Order Checkbox + Return Order Button */}
+                          {/* Right Controls: Return (when Delivered) or Cancel Order (pre-dispatch) */}
                           <div
                             className="flex shrink-0 flex-col items-end justify-between gap-2"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            {meta.canReturnAction ? (
+                            {meta.isDeliveredReturnable ? (
                               <>
                                 <button
                                   type="button"
@@ -729,6 +732,14 @@ export default function MyOrdersView({
                                   Return Order
                                 </button>
                               </>
+                            ) : meta.isPreDispatchCancellable && idx === 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => openSingleOrderReturn(order)}
+                                className="rounded-lg border border-red-300 bg-red-50/80 px-2.5 sm:px-3 py-1 text-xs font-bold text-red-700 transition hover:bg-red-100 active:scale-95 whitespace-nowrap cursor-pointer"
+                              >
+                                Cancel Order
+                              </button>
                             ) : meta.currentReturnStatus !== 'none' ? (
                               <span className="rounded-lg bg-amber-100 px-2.5 py-1 text-[10px] font-bold uppercase text-amber-900">
                                 {meta.currentReturnStatus}
@@ -752,14 +763,14 @@ export default function MyOrdersView({
                     })}
                   </div>
 
-                  {/* Expanded Tracking, Totals & Return Order Action */}
+                  {/* Expanded Tracking, Totals & Cancel / Return Action */}
                   {isExpanded && (
                     <div className="space-y-4 border-t border-gray-200 bg-[#FAF8F3]/60 p-3.5 sm:p-5">
                       <OrderTotals order={order} />
                       <OrderFulfillmentProgress order={order} />
                       <OrderShipmentTracking order={order} />
 
-                      {meta.canReturnAction && (
+                      {meta.isDeliveredReturnable && (
                         <div className="flex flex-col gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:items-center sm:justify-between">
                           <p className="text-xs text-gray-600">
                             Need to return this order or upload damaged product photos?
@@ -771,6 +782,22 @@ export default function MyOrdersView({
                           >
                             <RotateCcw size={14} />
                             <span>Return Order</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {meta.isPreDispatchCancellable && (
+                        <div className="flex flex-col gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                          <p className="text-xs text-gray-600">
+                            Placed by mistake? You can cancel this order before dispatch.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => openSingleOrderReturn(order)}
+                            className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-red-300 bg-red-50/80 px-4 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 transition cursor-pointer"
+                          >
+                            <X size={14} />
+                            <span>Cancel Order</span>
                           </button>
                         </div>
                       )}

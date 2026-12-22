@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
-  ShoppingCart, Share2, ShieldCheck, Truck, RotateCcw,
+  ShoppingCart, ShoppingBag, Share2, ShieldCheck, Truck, RotateCcw,
   CheckCircle2, ChevronRight, ChevronDown, ArrowLeft, Loader2, Sparkles,
   Minus, Plus, CreditCard, Tag, Ticket, Check, AlertCircle, Percent, RefreshCw, Star, User, Heart,
   PackageCheck, BadgeCheck, Package, Info, Ruler, X, Layers
@@ -23,7 +23,7 @@ import { useToast } from '@/context/ToastContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { useShippingSettings } from '@/context/ShippingSettingsContext';
 import { useZonePriceRules } from '@/context/ZonePriceRulesContext';
-import { calculateZoneDelivery, DEFAULT_ZONE_SETTINGS, DetectedZoneResult } from '@/lib/zoneShipping';
+import { calculateZoneDelivery, DEFAULT_ZONE_SETTINGS, DetectedZoneResult, resolveStorefrontZone } from '@/lib/zoneShipping';
 import { MapPin, Navigation, TrendingUp, TrendingDown } from 'lucide-react';
 
 interface ProductVariant {
@@ -136,7 +136,7 @@ export default function ProductDetailPage() {
   const params = useParams();
   const router = useRouter();
   const productId = params?.id as string;
-  const { addToCart } = useCart();
+  const { addToCart, totalCount: cartTotalCount, items: cartItems } = useCart();
   const { user } = useAuth();
   const { toast } = useToast();
   const { isInWishlist, toggleWishlist } = useWishlist();
@@ -247,11 +247,17 @@ export default function ProductDetailPage() {
   };
 
   const effectivePrice = (product?.numericPrice || 0) * (quantity || 1);
+  const activeZoneList = zoneSettings && zoneSettings.length > 0 ? zoneSettings : DEFAULT_ZONE_SETTINGS;
+  const storefrontZone = resolveStorefrontZone(
+    { pincode: deliveryPincode, city: detectedLocationName },
+    activeZoneList
+  );
   const currentZoneResult = calculateZoneDelivery(
     effectivePrice,
     deliveryPincode,
-    zoneSettings && zoneSettings.length > 0 ? zoneSettings : DEFAULT_ZONE_SETTINGS
+    activeZoneList
   );
+  const isZoneDeliveryActive = Boolean(storefrontZone.isActive);
 
   // Reviews states
   const [reviews, setReviews] = useState<ProductReview[]>([]);
@@ -510,6 +516,9 @@ export default function ProductDetailPage() {
                 name: p.name as string,
                 price: p.price as string,
                 numericPrice: p.numeric_price as number,
+                pricePerPiece: Number(p.price_per_piece || 0),
+                piecesPerSet: Number(p.pieces_per_set || 1),
+                totalSetPrice: Number(p.total_set_price || 0),
                 category: p.category as string,
                 image: p.image as string,
                 active: p.active as boolean,
@@ -636,6 +645,9 @@ export default function ProductDetailPage() {
     { pincode: deliveryPincode, city: detectedLocationName }
   );
   const hasZoneMarkup = Boolean(product) && zonePrice.hasRule && zonePrice.displayPrice !== rawUnitPrice;
+  const showZoneDiscount =
+    hasZoneMarkup &&
+    (zonePrice.discountPercent > 0 || zonePrice.markupDirection === 'decrease');
   const effectiveUnitPrice = hasZoneMarkup ? zonePrice.displayPrice : rawUnitPrice;
   const quantityTotal = effectiveUnitPrice * quantity;
   const discountedTotal = appliedCoupon
@@ -1523,30 +1535,24 @@ export default function ProductDetailPage() {
     <div className="min-h-screen bg-[#FAF8F3]">
       <Header />
 
-      {/* Breadcrumb Navigation */}
+      {/* Compact Back Navigation Bar */}
       <div className="border-b border-gray-100 bg-white/90 backdrop-blur-sm">
-        <div className="container mx-auto max-w-7xl px-4 py-3">
-          <div className="flex items-center gap-2 text-xs text-gray-500 flex-wrap">
-            <Link href="/" className="hover:text-[#083028] transition-colors">Home</Link>
-            <ChevronRight size={13} className="text-gray-400" />
-            <Link href="/category" className="hover:text-[#083028] transition-colors">Collections</Link>
-            <ChevronRight size={13} className="text-gray-400" />
-            <Link href={`/category?category=${encodeURIComponent(product.category)}`} className="hover:text-[#083028] transition-colors">
-              {product.category}
-            </Link>
-            {product.subcategoryName && (
-              <>
-                <ChevronRight size={13} className="text-gray-400" />
-                <Link
-                  href={`/category?category=${encodeURIComponent(product.category)}&subcategory=${encodeURIComponent(product.subcategoryName)}`}
-                  className="hover:text-[#083028] transition-colors"
-                >
-                  {product.subcategoryName}
-                </Link>
-              </>
-            )}
-            <ChevronRight size={13} className="text-gray-400" />
-            <span className="w-full truncate font-semibold text-gray-900 sm:w-auto sm:max-w-xs">{product.name}</span>
+        <div className="container mx-auto max-w-7xl px-3 py-2 sm:px-4 sm:py-2.5">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.history.length > 1) {
+                  router.back();
+                } else {
+                  router.push('/category');
+                }
+              }}
+              aria-label="Go back"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 shadow-2xs transition hover:border-[#083028]/40 hover:bg-[#F4FBF7] hover:text-[#083028]"
+            >
+              <ArrowLeft size={14} />
+            </button>
           </div>
         </div>
       </div>
@@ -1821,23 +1827,19 @@ export default function ProductDetailPage() {
                     )}
                   </div>
 
-                  {/* Zone Markup / Coupon Badges if active */}
-                  {((!appliedCoupon && hasZoneMarkup) || appliedCoupon) && (
+                  {/* Discount / Coupon Badges if active (never show price increase badge) */}
+                  {((!appliedCoupon && showZoneDiscount) || appliedCoupon) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      {!appliedCoupon && hasZoneMarkup && (
+                      {!appliedCoupon && showZoneDiscount && (
                         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                           zonePrice.discountPercent > 0
                             ? 'bg-blue-100 text-blue-700'
-                            : zonePrice.markupDirection === 'increase'
-                            ? 'bg-amber-100 text-amber-700'
                             : 'bg-red-100 text-red-700'
                         }`}>
                           {zonePrice.discountPercent > 0 ? (
                             <>{zonePrice.discountPercent}% OFF</>
-                          ) : zonePrice.markupDirection === 'increase' ? (
-                            <><TrendingUp size={10} />+{zonePrice.markupPercent}% Zone Markup</>
                           ) : (
-                            <><TrendingDown size={10} />-{zonePrice.markupPercent}% Zone Discount</>
+                            <><TrendingDown size={10} />-{zonePrice.markupPercent}% Discount</>
                           )}
                         </span>
                       )}
@@ -1935,26 +1937,31 @@ export default function ProductDetailPage() {
                   ✨ Wholesale Collections • Pan India Delivery ✨
                 </div>
 
-                {/* Zone Delivery Info Strip */}
-                {(effectiveDeliveryType === 'low_margin' || currentZoneResult.zone.isActive) && (
-                  <div className="px-3.5 pt-2.5">
-                    {effectiveDeliveryType === 'low_margin' || (!currentZoneResult.isFreeDelivery && currentZoneResult.zone.isActive) ? (
-                      <div className="flex items-center gap-2 rounded-xl border border-orange-200/70 bg-orange-50 px-2.5 py-2 text-orange-700">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-orange-100">
-                          <Package size={15} />
+                {/* Zone Delivery Info Strip (hidden when zone is turned OFF in admin) */}
+                {isZoneDeliveryActive && (
+                  <div className="px-3.5 pt-2">
+                    {effectiveDeliveryType === 'low_margin' || !currentZoneResult.isFreeDelivery ? (
+                      <div className="flex items-center gap-1.5 rounded-lg border border-orange-200/70 bg-orange-50 px-2 py-1 text-orange-700">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100">
+                          <Package size={11} />
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="text-[11px] font-black leading-tight">+ Delivery</p>
-                          <p className="text-[10px] font-medium text-orange-700 leading-snug">
-                            {effectiveDeliveryType === 'low_margin'
-                              ? 'Price/value of this item does not count for free delivery • फ्री डिलीवरी के लिए इस सामान के रुपये / वैल्यू नहीं जुड़ेंगे।'
-                              : currentZoneResult.zone.freeDeliveryThreshold > 0
-                              ? `Add ₹${Math.max(0, currentZoneResult.zone.freeDeliveryThreshold - effectivePrice).toLocaleString('en-IN')} more for Free Delivery`
-                              : 'Standard delivery charges apply'}
-                          </p>
+                          <p className="text-[9.5px] font-black leading-none">+ Delivery</p>
+                          {effectiveDeliveryType === 'low_margin' ? (
+                            <div className="mt-0.5 text-[8px] font-medium text-orange-700 leading-tight">
+                              <p>Item value does not count for free delivery</p>
+                              <p>फ्री डिलीवरी में इस सामान की वैल्यू नहीं जुड़ेगी।</p>
+                            </div>
+                          ) : (
+                            <p className="mt-0.5 text-[8.5px] font-medium text-orange-700 leading-tight">
+                              {currentZoneResult.zone.freeDeliveryThreshold > 0
+                                ? `Add ₹${Math.max(0, currentZoneResult.zone.freeDeliveryThreshold - effectivePrice).toLocaleString('en-IN')} more for Free Delivery`
+                                : 'Standard delivery charges apply'}
+                            </p>
+                          )}
                         </div>
                       </div>
-                    ) : currentZoneResult.zone.isActive ? (
+                    ) : (
                       <div className="flex items-center gap-2 rounded-xl bg-[#EAF8F1] px-2.5 py-2 text-[#07523F]">
                         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#D8F2E4]">
                           <Truck size={15} />
@@ -1962,26 +1969,21 @@ export default function ProductDetailPage() {
                         <div className="min-w-0 flex-1">
                           <p className="text-[11px] font-black leading-tight">
                             {currentZoneResult.isFreeDelivery
-                              ? 'FREE Delivery'
-                              : currentZoneResult.baseDeliveryFee === 0 && currentZoneResult.extraTransportCharge > 0
-                              ? 'Transport Charges: ₹' + currentZoneResult.deliveryFee
-                              : currentZoneResult.baseDeliveryFee > 0 && currentZoneResult.extraTransportCharge > 0
-                              ? 'Delivery & Transport: ₹' + currentZoneResult.deliveryFee
-                              : 'Delivery Charges: ₹' + currentZoneResult.deliveryFee}
+                              ? 'FREE Transport'
+                              : 'Transport Charges: ₹' + currentZoneResult.deliveryFee}
                           </p>
                           <p className="text-[9px] font-medium text-gray-600">
-                            {currentZoneResult.zone.zoneName}
                             {currentZoneResult.isFreeDelivery
-                              ? ' • Free delivery applied'
+                              ? 'Free transport applied'
                               : currentZoneResult.baseDeliveryFee === 0 && currentZoneResult.extraTransportCharge > 0
-                              ? ' • Advance transport charge'
+                              ? 'Advance transport charge'
                               : currentZoneResult.zone.freeDeliveryThreshold > 0
-                              ? ' • Free above ₹' + currentZoneResult.zone.freeDeliveryThreshold.toLocaleString('en-IN')
-                              : ''}
+                              ? 'Free transport above ₹' + currentZoneResult.zone.freeDeliveryThreshold.toLocaleString('en-IN')
+                              : 'Standard transport charges apply'}
                           </p>
                         </div>
                       </div>
-                    ) : null}
+                    )}
                   </div>
                 )}
 
@@ -2131,28 +2133,24 @@ export default function ProductDetailPage() {
                       ₹{effectiveRatePerPiece.toLocaleString('en-IN')}
                     </span>
                     <span className="text-sm font-semibold text-gray-600">/ Piece</span>
-                    {!appliedCoupon && hasZoneMarkup && (
+                    {!appliedCoupon && showZoneDiscount && (
                       <span className="text-xs font-semibold text-gray-400 line-through">
                         {product.price}
                       </span>
                     )}
                   </div>
-                  {((!appliedCoupon && hasZoneMarkup) || appliedCoupon) ? (
+                  {((!appliedCoupon && showZoneDiscount) || appliedCoupon) ? (
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      {!appliedCoupon && hasZoneMarkup && (
+                      {!appliedCoupon && showZoneDiscount && (
                         <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                           zonePrice.discountPercent > 0
                             ? 'bg-blue-100 text-blue-700'
-                            : zonePrice.markupDirection === 'increase'
-                            ? 'bg-amber-100 text-amber-700'
                             : 'bg-red-100 text-red-700'
                         }`}>
                           {zonePrice.discountPercent > 0 ? (
                             <>{zonePrice.discountPercent}% OFF</>
-                          ) : zonePrice.markupDirection === 'increase' ? (
-                            <><TrendingUp size={11} />+{zonePrice.markupPercent}% Zone Markup</>
                           ) : (
-                            <><TrendingDown size={11} />-{zonePrice.markupPercent}% Zone Discount</>
+                            <><TrendingDown size={11} />-{zonePrice.markupPercent}% Discount</>
                           )}
                         </span>
                       )}
@@ -2313,20 +2311,20 @@ export default function ProductDetailPage() {
               )}
             </div>
 
-            {/* Delivery info box - Hidden completely when Zone is OFF unless low margin */}
-            {(effectiveDeliveryType === 'low_margin' || currentZoneResult.zone.isActive) && (
+            {/* Delivery info box - Hidden completely when customer's Zone is OFF */}
+            {isZoneDeliveryActive && (
               effectiveDeliveryType === 'low_margin' ? (
-                <div className="hidden items-center gap-3 rounded-2xl border border-[#EA8C1E] bg-[#FFF3DF] px-4 py-3 text-[#7C2D12] sm:flex">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/80 text-[#D97706] shadow-xs">
-                    <Package size={20} />
+                <div className="hidden items-center gap-2 rounded-xl border border-[#EA8C1E] bg-[#FFF3DF] px-2.5 py-1.5 text-[#7C2D12] sm:flex">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/80 text-[#D97706] shadow-2xs">
+                    <Package size={14} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-black text-[#8A3B08]">+ Delivery</p>
-                    <p className="text-xs font-medium text-[#7C2D12]">
-                      Price/value of this item does not count for free delivery
+                    <p className="text-[10.5px] font-black leading-none text-[#8A3B08]">+ Delivery</p>
+                    <p className="mt-0.5 text-[9.5px] font-medium text-[#7C2D12] leading-tight">
+                      Item value does not count for free delivery
                     </p>
-                    <p className="text-xs font-medium text-[#7C2D12]">
-                      फ्री डिलीवरी के लिए इस सामान के रुपये / वैल्यू नहीं जुड़ेंगे।
+                    <p className="text-[9.5px] font-medium text-[#7C2D12] leading-tight">
+                      फ्री डिलीवरी में इस सामान की वैल्यू नहीं जुड़ेगी।
                     </p>
                   </div>
                 </div>
@@ -2338,22 +2336,17 @@ export default function ProductDetailPage() {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-black">
                       {currentZoneResult.isFreeDelivery
-                        ? 'FREE Delivery'
-                        : currentZoneResult.baseDeliveryFee === 0 && currentZoneResult.extraTransportCharge > 0
-                        ? 'Transport Charges: ₹' + currentZoneResult.deliveryFee
-                        : currentZoneResult.baseDeliveryFee > 0 && currentZoneResult.extraTransportCharge > 0
-                        ? 'Delivery & Transport: ₹' + currentZoneResult.deliveryFee
-                        : 'Delivery Charges: ₹' + currentZoneResult.deliveryFee}
+                        ? 'FREE Transport'
+                        : 'Transport Charges: ₹' + currentZoneResult.deliveryFee}
                     </p>
                     <p className="text-[10px] font-medium text-gray-500">
-                      {currentZoneResult.zone.zoneName}
                       {currentZoneResult.isFreeDelivery
-                        ? ' • Free delivery applied'
+                        ? 'Free transport applied'
                         : currentZoneResult.baseDeliveryFee === 0 && currentZoneResult.extraTransportCharge > 0
-                        ? ' • Advance transport charge'
+                        ? 'Advance transport charge'
                         : currentZoneResult.zone.freeDeliveryThreshold > 0
-                        ? ' • Free delivery on orders above ₹' + currentZoneResult.zone.freeDeliveryThreshold.toLocaleString('en-IN')
-                        : ' • Standard delivery fee applies'}
+                        ? 'Free transport on orders above ₹' + currentZoneResult.zone.freeDeliveryThreshold.toLocaleString('en-IN')
+                        : 'Standard transport fee applies'}
                     </p>
                   </div>
                   <ChevronRight size={18} />
@@ -2625,25 +2618,112 @@ export default function ProductDetailPage() {
 
       <Footer />
 
-      {/* Spacer for fixed mobile/tablet Add to Cart & Buy Now bar */}
-      <div className="h-[72px] lg:hidden" aria-hidden="true" />
+      {/* Spacer for fixed mobile/tablet Delivery + Add to Cart & Buy Now bar */}
+      <div className="h-[108px] lg:hidden" aria-hidden="true" />
 
-      {/* Fixed Bottom Action Bar on Mobile/Tablet Product Details (replaces Home/Categories/Kart/My Order nav) */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#E5E2DA] bg-white/95 backdrop-blur-md px-3 py-2.5 shadow-[0_-4px_24px_rgba(0,0,0,0.08)] lg:hidden">
-        <div className="max-w-lg mx-auto">
+      {/* Fixed Bottom Delivery Bar + Add to Cart / Center Cart Icon / Buy Now (Product Details Mobile/Tablet Only) */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#E5E2DA] bg-white/95 backdrop-blur-md shadow-[0_-6px_26px_rgba(0,0,0,0.09)] lg:hidden">
+        {(() => {
+          const freeThreshold = currentZoneResult.zone.freeDeliveryThreshold || 0;
+          const eligibleCartTotal = cartItems.reduce(
+            (sum, item) =>
+              item.deliveryType === 'low_margin'
+                ? sum
+                : sum + (item.effectivePrice ?? item.numericPrice ?? 0) * (item.quantity || 1),
+            0
+          );
+          const remainingForFree = Math.max(0, freeThreshold - eligibleCartTotal);
+          const progressPct =
+            freeThreshold > 0
+              ? Math.min(100, Math.round((eligibleCartTotal / freeThreshold) * 100))
+              : 0;
+
+          if (isZoneDeliveryActive && freeThreshold > 0) {
+            return (
+              <div className="border-b border-[#EFE6D5] bg-[#FAF6EC] px-2.5 sm:px-3 py-1.5">
+                <div className="mx-auto flex max-w-lg items-center gap-1.5 min-[360px]:gap-2 text-[10px] min-[360px]:text-[11px]">
+                  <Truck
+                    size={15}
+                    className={`shrink-0 ${
+                      remainingForFree === 0 ? 'text-[#16A34A]' : 'text-[#EA580C]'
+                    }`}
+                  />
+                  <span className="shrink-0 whitespace-nowrap font-semibold text-gray-800">
+                    {remainingForFree === 0 ? (
+                      <span className="font-bold text-[#16A34A]">FREE Delivery!</span>
+                    ) : (
+                      <>
+                        Add{' '}
+                        <strong className="font-extrabold text-[#D97706]">
+                          ₹{remainingForFree.toLocaleString('en-IN')}
+                        </strong>{' '}
+                        for <strong className="font-extrabold text-gray-900">FREE Delivery</strong>
+                      </>
+                    )}
+                  </span>
+                  <div className="h-1.5 min-w-[28px] flex-1 overflow-hidden rounded-full bg-gray-200">
+                    <div
+                      className="h-full rounded-full bg-[#16A34A] transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <span className="shrink-0 whitespace-nowrap font-bold text-gray-800">
+                    ₹{eligibleCartTotal.toLocaleString('en-IN')}{' '}
+                    <span className="font-normal text-gray-400">
+                      / ₹{freeThreshold.toLocaleString('en-IN')}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toast.info(
+                        `Orders of ₹${freeThreshold.toLocaleString('en-IN')} or more on eligible items qualify for FREE transport.`,
+                        { title: 'Free Delivery Progress' }
+                      )
+                    }
+                    className="shrink-0 text-gray-500 hover:text-[#083028]"
+                    aria-label="Free delivery threshold info"
+                  >
+                    <Info size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          return null;
+        })()}
+
+        <div className="mx-auto max-w-lg px-2.5 py-2">
           {isOutOfStock ? (
-            <OutOfStockCardActions
-              productId={product.id}
-              productName={selectedVariant?.colour ? `${product.name} (${selectedVariant.colour})` : product.name}
-              productImage={selectedImage || product.image}
-              variantId={selectedVariant?.id}
-            />
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <OutOfStockCardActions
+                  productId={product.id}
+                  productName={selectedVariant?.colour ? `${product.name} (${selectedVariant.colour})` : product.name}
+                  productImage={selectedImage || product.image}
+                  variantId={selectedVariant?.id}
+                />
+              </div>
+              <Link
+                href="/cart"
+                aria-label="Open Cart"
+                className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-white bg-gradient-to-b from-[#E7BC49] to-[#C89420] text-white shadow-md transition active:scale-95"
+              >
+                <ShoppingBag size={19} strokeWidth={2.2} />
+                {cartTotalCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-white bg-[#083028] px-1 text-[9px] font-black leading-none text-white">
+                    {cartTotalCount > 99 ? '99+' : cartTotalCount}
+                  </span>
+                )}
+              </Link>
+            </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="relative flex items-center">
               <button
                 type="button"
                 onClick={handleAddToCart}
-                className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-3 text-[13px] min-[380px]:text-sm font-bold shadow-xs transition active:scale-[0.98] whitespace-nowrap ${
+                className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-xl rounded-r-md py-3 pl-2.5 pr-4 text-[13px] min-[380px]:text-sm font-bold shadow-xs transition active:scale-[0.98] whitespace-nowrap ${
                   addedToCart
                     ? 'bg-emerald-700 text-white'
                     : 'bg-[#115E3C] text-white hover:bg-[#0C482E]'
@@ -2653,13 +2733,28 @@ export default function ProductDetailPage() {
                 <span>{addedToCart ? 'Added ✓' : 'Add to Cart'}</span>
                 <ChevronRight size={14} className="shrink-0" />
               </button>
+
+              {/* Center Circular Cart Icon Button */}
+              <Link
+                href="/cart"
+                aria-label="View Cart"
+                className="relative z-10 -mx-2.5 -my-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[3.5px] border-white bg-gradient-to-b from-[#E7BC49] to-[#C89420] text-white shadow-md transition hover:brightness-105 active:scale-95"
+              >
+                <ShoppingBag size={20} strokeWidth={2.2} />
+                {cartTotalCount > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-white bg-[#083028] px-1 text-[9px] font-black leading-none text-white">
+                    {cartTotalCount > 99 ? '99+' : cartTotalCount}
+                  </span>
+                )}
+              </Link>
+
               <button
                 type="button"
                 onClick={() => {
                   handleAddToCart();
                   router.push('/cart');
                 }}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#EFE2C0] bg-[#FDF3D7] px-2.5 py-3 text-[13px] min-[380px]:text-sm font-bold text-gray-950 shadow-xs transition hover:bg-[#FAF0CD] active:scale-[0.98] whitespace-nowrap"
+                className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-xl rounded-l-md border border-[#EFE2C0] bg-[#FDF3D7] py-3 pl-4 pr-2.5 text-[13px] min-[380px]:text-sm font-bold text-gray-950 shadow-xs transition hover:bg-[#FAF0CD] active:scale-[0.98] whitespace-nowrap"
               >
                 <CreditCard size={16} className="shrink-0" />
                 <span>Buy Now</span>

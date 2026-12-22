@@ -380,7 +380,10 @@ function AdminOrderCard({
             <div className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-red-700 bg-red-50 border border-red-200 px-2.5 py-1 rounded-xl max-w-xl">
               <Ban size={13} className="shrink-0 text-red-600" />
               <span className="truncate">
-                Returned / Cancelled: {order.cancellationReason || 'No reason specified'}
+                {order.returnStatus && order.returnStatus !== 'none'
+                  ? 'Returned / Cancelled'
+                  : 'Cancelled'}
+                : {order.cancellationReason || 'No reason specified'}
                 {order.returnImages && order.returnImages.length > 0
                   ? ` • 📷 ${order.returnImages.length} file${order.returnImages.length === 1 ? '' : 's'}`
                   : ''}
@@ -474,7 +477,9 @@ function AdminOrderCard({
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm font-black text-red-950 uppercase tracking-wide">
-                      Order Returned / Cancelled
+                      {order.returnStatus && order.returnStatus !== 'none'
+                        ? 'Order Returned / Cancelled'
+                        : 'Order Cancelled'}
                     </h4>
                     <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200">
                       By {order.cancelledBy || 'Customer'}

@@ -493,7 +493,7 @@ function OrderConfirmation({
             </div>
           )}
           <div className="flex justify-between text-[#083028]/65">
-            <div><span>Transportation Charges</span>{zoneResult && <p className="text-[10px] text-amber-800 font-semibold">{zoneResult.zoneLabel}</p>}</div>
+            <span>Transportation Charges</span>
             <span className={shipping === 0 ? 'font-bold text-emerald-700' : ''}>
               {shipping === 0 ? 'FREE' : `₹${shipping.toLocaleString('en-IN')}`}
             </span>

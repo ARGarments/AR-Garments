@@ -13,6 +13,7 @@ export interface HomepageBannerItem {
   buttonText: string;
   buttonLink: string;
   image: string;
+  mobileImage?: string;
   deleted: boolean;
   updatedAt?: string;
 }
@@ -86,13 +87,14 @@ function mapDbRowToPartial(row: Record<string, unknown>): Partial<HomepageBanner
     buttonText: typeof row.button_text === 'string' ? row.button_text : undefined,
     buttonLink: typeof row.button_link === 'string' ? row.button_link : undefined,
     image: typeof row.image === 'string' ? row.image : undefined,
+    mobileImage: typeof row.mobile_image === 'string' ? row.mobile_image : undefined,
     deleted: typeof row.deleted === 'boolean' ? row.deleted : false,
     updatedAt: typeof row.updated_at === 'string' ? row.updated_at : undefined,
   };
 }
 
-function toDbRecord(item: HomepageBannerItem, sortOrder: number) {
-  return {
+function toDbRecord(item: HomepageBannerItem, sortOrder: number, includeMobileImage = true) {
+  const base = {
     id: item.id,
     section_label: item.sectionLabel,
     slot_group: item.slotGroup,
@@ -105,6 +107,15 @@ function toDbRecord(item: HomepageBannerItem, sortOrder: number) {
     sort_order: sortOrder,
     updated_at: item.updatedAt || new Date().toISOString(),
   };
+  return includeMobileImage ? { ...base, mobile_image: item.mobileImage || '' } : base;
+}
+
+function isMissingMobileImageColumnError(error: { code?: string; message?: string } | null): boolean {
+  return (
+    error?.code === 'PGRST204' ||
+    error?.code === '42703' ||
+    Boolean(error?.message?.includes('mobile_image'))
+  );
 }
 
 function mergeWithDefaults(stored: Partial<HomepageBannerItem>[] | null): HomepageBannerItem[] {
@@ -125,6 +136,11 @@ function mergeWithDefaults(stored: Partial<HomepageBannerItem>[] | null): Homepa
         ? saved.image
         : def.image;
 
+    const safeMobileImage =
+      typeof saved.mobileImage === 'string' && !saved.mobileImage.startsWith('blob:')
+        ? saved.mobileImage
+        : '';
+
     return {
       id: def.id,
       sectionLabel: def.sectionLabel,
@@ -140,6 +156,7 @@ function mergeWithDefaults(stored: Partial<HomepageBannerItem>[] | null): Homepa
           ? saved.buttonLink
           : def.buttonLink,
       image: safeImage,
+      mobileImage: safeMobileImage,
       deleted: typeof saved.deleted === 'boolean' ? saved.deleted : false,
       updatedAt: saved.updatedAt,
     };
@@ -183,13 +200,31 @@ export async function readHomepageBanners(): Promise<HomepageBannerItem[]> {
     if (!Array.isArray(data) || data.length === 0) {
       // Seed defaults cleanly into Supabase if table exists and is empty
       const localSeed = await readLocalBannersFallback();
-      const seedRows = localSeed.map((b, idx) => toDbRecord(b, idx + 1));
-      await supabase.from('homepage_banners').upsert(seedRows, { onConflict: 'id' });
+      const seedRows = localSeed.map((b, idx) => toDbRecord(b, idx + 1, true));
+      const { error: seedErr } = await supabase
+        .from('homepage_banners')
+        .upsert(seedRows, { onConflict: 'id' });
+      if (seedErr && isMissingMobileImageColumnError(seedErr)) {
+        await supabase
+          .from('homepage_banners')
+          .upsert(localSeed.map((b, idx) => toDbRecord(b, idx + 1, false)), { onConflict: 'id' });
+      }
       return localSeed;
     }
 
     const mapped = (data as Record<string, unknown>[]).map(mapDbRowToPartial);
-    return mergeWithDefaults(mapped);
+    const merged = mergeWithDefaults(mapped);
+    // Preserve local mobileImage if Supabase table hasn't added mobile_image column yet
+    const hasMobileCol = 'mobile_image' in (data[0] as Record<string, unknown>);
+    if (!hasMobileCol) {
+      const local = await readLocalBannersFallback();
+      const localMap = new Map(local.map((item) => [item.id, item.mobileImage || '']));
+      return merged.map((item) => ({
+        ...item,
+        mobileImage: localMap.get(item.id) || item.mobileImage || '',
+      }));
+    }
+    return merged;
   } catch {
     return readLocalBannersFallback();
   }
@@ -200,11 +235,11 @@ export async function updateExistingHomepageBanner(
   patch: Partial<
     Pick<
       HomepageBannerItem,
-      'title' | 'subtitle' | 'buttonText' | 'buttonLink' | 'image' | 'deleted'
+      'title' | 'subtitle' | 'buttonText' | 'buttonLink' | 'image' | 'mobileImage' | 'deleted'
     >
   >
 ): Promise<HomepageBannerItem[]> {
-  if (patch.image && patch.image.startsWith('blob:')) {
+  if (patch.image?.startsWith('blob:') || patch.mobileImage?.startsWith('blob:')) {
     throw new Error('Temporary blob URLs cannot be saved. Please upload to ImageKit.');
   }
 
@@ -218,6 +253,7 @@ export async function updateExistingHomepageBanner(
       buttonText: patch.buttonText !== undefined ? patch.buttonText : banner.buttonText,
       buttonLink: patch.buttonLink !== undefined ? patch.buttonLink : banner.buttonLink,
       image: patch.image !== undefined ? patch.image : banner.image,
+      mobileImage: patch.mobileImage !== undefined ? patch.mobileImage : banner.mobileImage || '',
       deleted: patch.deleted !== undefined ? patch.deleted : banner.deleted,
       updatedAt: new Date().toISOString(),
     };
@@ -228,9 +264,16 @@ export async function updateExistingHomepageBanner(
 
   try {
     const supabase = getServiceSupabase();
-    const { error } = await supabase
+    let { error } = await supabase
       .from('homepage_banners')
-      .upsert(toDbRecord(updatedBanner, targetIndex + 1), { onConflict: 'id' });
+      .upsert(toDbRecord(updatedBanner, targetIndex + 1, true), { onConflict: 'id' });
+
+    if (error && isMissingMobileImageColumnError(error)) {
+      const retry = await supabase
+        .from('homepage_banners')
+        .upsert(toDbRecord(updatedBanner, targetIndex + 1, false), { onConflict: 'id' });
+      error = retry.error;
+    }
 
     if (error) {
       if (!isMissingTableError(error)) {
@@ -246,6 +289,7 @@ export async function updateExistingHomepageBanner(
     await writeLocalBannersFallback(next);
   }
 
+  await writeLocalBannersFallback(next);
   return next;
 }
 
@@ -268,6 +312,7 @@ export async function restoreHomepageBanner(
     buttonText: def.buttonText,
     buttonLink: def.buttonLink,
     image: def.image,
+    mobileImage: '',
     deleted: false,
   });
 }

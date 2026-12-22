@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo } from 'react';
 import Image from 'next/image';
 import {
   ShoppingBag,
-  Users,
+  Factory,
   Clock,
   CheckCircle,
   Truck,
@@ -62,7 +62,7 @@ interface CatalogProduct {
 export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [liveOrders, setLiveOrders] = useState<Order[]>([]);
-  const [totalUsersCount, setTotalUsersCount] = useState(0);
+  const [manufacturersCount, setManufacturersCount] = useState(0);
   const [couponsCount, setCouponsCount] = useState(0);
   const [categoriesCount, setCategoriesCount] = useState(0);
   const [reviewsCount, setReviewsCount] = useState(0);
@@ -94,12 +94,13 @@ export default function AdminDashboard() {
         }
       } catch {}
 
-      // 2. Fetch live users
+      // 2. Fetch live manufacturers
       try {
-        const res = await fetch('/api/auth/users', { cache: 'no-store' });
+        const res = await fetch('/api/manufacturers', { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data) && isMounted) setTotalUsersCount(data.length);
+          const list = Array.isArray(data?.manufacturers) ? data.manufacturers : [];
+          if (isMounted) setManufacturersCount(list.length);
         }
       } catch {}
 
@@ -521,16 +522,16 @@ export default function AdminDashboard() {
             </p>
           </Link>
 
-          {/* Bottom Half: Registered Customers */}
+          {/* Bottom Half: Manufacturers */}
           <Link href="/admin/users" className="block pt-3 group">
             <div className="flex items-center justify-between">
-              <span className="text-3xl font-black text-gray-950 tracking-tight">{totalUsersCount}</span>
+              <span className="text-3xl font-black text-gray-950 tracking-tight">{manufacturersCount}</span>
               <div className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center">
-                <User size={14} />
+                <Factory size={14} />
               </div>
             </div>
             <p className="text-xs font-bold text-gray-600 mt-1 flex items-center justify-between">
-              <span>Registered Customers</span>
+              <span>Manufacturers</span>
               <span className="text-[10px] text-[#083028] opacity-0 group-hover:opacity-100 transition-opacity">View →</span>
             </p>
           </Link>
@@ -1016,17 +1017,17 @@ export default function AdminDashboard() {
             </p>
           </Link>
 
-          {/* 3. Customers */}
+          {/* 3. Manufacturers */}
           <Link
             href="/admin/users"
             className="rounded-2xl p-6 bg-white border border-gray-100 shadow-2xs hover:shadow-md transition-all text-center flex flex-col items-center justify-center group"
           >
             <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-              <Users size={20} />
+              <Factory size={20} />
             </div>
-            <p className="text-3xl font-black text-gray-950 tracking-tight">{totalUsersCount}</p>
-            <p className="text-xs font-extrabold text-gray-900 mt-1">Customers</p>
-            <p className="text-[11px] text-gray-400 mt-0.5">Registered accounts</p>
+            <p className="text-3xl font-black text-gray-950 tracking-tight">{manufacturersCount}</p>
+            <p className="text-xs font-extrabold text-gray-900 mt-1">Manufacturers</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">Supplier applications</p>
           </Link>
 
           {/* 4. Products */}

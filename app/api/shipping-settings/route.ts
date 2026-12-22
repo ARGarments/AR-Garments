@@ -57,9 +57,11 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
     }
 
     const now = new Date().toISOString();
-    const currentLocal = readLocalShippingSettings();
+    // Always merge against authoritative live settings (Supabase + local), never stale local-only file
+    const currentLocal = (await getMergedShippingSettings()).map((z) => ({ ...z }));
+    const modifiedZoneIds = new Set<string>();
 
-    // 1. Process and merge each zone in payload
+    // 1. Process and merge ONLY each zone present in payload
     for (const z of zones) {
       if (!z || typeof z !== 'object') continue;
       const rawId = String(z.id || z.zoneName || z.name || '');
@@ -89,21 +91,33 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
         if (z.extraChargeAmount !== undefined) currentLocal[idx].extraChargeAmount = Math.max(0, Number(z.extraChargeAmount) || 0);
         if (Array.isArray(z.customPincodes)) currentLocal[idx].customPincodes = z.customPincodes;
         currentLocal[idx].updatedAt = now;
+        modifiedZoneIds.add(currentLocal[idx].id);
       }
+    }
 
-      // Sync active toggle to delivery_zones file, memory, and Supabase
+    // Write updated local shipping file first so syncSingleZoneActive reads consistent state
+    writeLocalShippingSettings(currentLocal);
+
+    // Sync active toggle ONLY for zones whose isActive was explicitly changed
+    for (const z of zones) {
+      if (!z || typeof z !== 'object') continue;
+      const rawId = String(z.id || z.zoneName || z.name || '');
+      const canonical = resolveCanonicalZone(rawId);
+      const targetId = canonical ? canonical.shippingId : rawId;
+      const isActive = z.isActive !== undefined ? Boolean(z.isActive) : (z.is_active !== undefined ? Boolean(z.is_active) : undefined);
       if (isActive !== undefined && targetId) {
         await syncSingleZoneActive(targetId, isActive, now);
       }
     }
 
-    // Write updated local shipping file
-    writeLocalShippingSettings(currentLocal);
-
-    // 2. Persist to Supabase zone_shipping_settings & shipping_settings
+    // 2. Persist ONLY modified zone(s) to Supabase zone_shipping_settings & update shipping_settings
     try {
       const supabase = getServiceSupabase();
-      const upsertRows = currentLocal.map((item, index) => ({
+      const targetsToUpsert = modifiedZoneIds.size > 0
+        ? currentLocal.filter((item) => modifiedZoneIds.has(item.id))
+        : currentLocal;
+
+      const upsertRows = targetsToUpsert.map((item, index) => ({
         id: item.id,
         zone_name: item.zoneName,
         zone_name_hi: item.zoneNameHi,

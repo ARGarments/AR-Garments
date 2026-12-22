@@ -57,7 +57,7 @@ interface RouteContext {
 function parseCancellationPayload(body: CancelOrderBody): ParsedCancelPayload {
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
   if (reason.length < 3 || reason.length > 250) {
-    throw new RangeError('Choose or enter a return reason between 3 and 250 characters.');
+    throw new RangeError('Choose or enter a cancellation reason between 3 and 250 characters.');
   }
   const comments = typeof body.comments === 'string' ? body.comments.trim().slice(0, 500) : '';
   const images = Array.isArray(body.images)

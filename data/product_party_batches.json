@@ -7,13 +7,13 @@
     "variantId": null,
     "sku": null,
     "inwardQuantity": 15,
-    "availableQuantity": 15,
+    "availableQuantity": 13,
     "partyCostPrice": 196,
     "sellingPrice": 345,
     "batchNumber": "BATCH-817278",
     "notes": "Direct Store Inward (No Party)",
     "createdAt": "2026-12-06T13:46:57.334278+00:00",
-    "updatedAt": "2026-12-06T13:46:57.334278+00:00"
+    "updatedAt": "2026-12-19T15:42:59.359Z"
   },
   {
     "id": "9b38dc16-6913-431d-94de-3c8f4b452f7a",
@@ -87,13 +87,13 @@
     "variantId": "e6fb3a4b-2bb6-41e5-b76b-3af9a8cb1170",
     "sku": "SKU-229472",
     "inwardQuantity": 66,
-    "availableQuantity": 66,
+    "availableQuantity": 65,
     "partyCostPrice": 100,
     "sellingPrice": 120,
     "batchNumber": "BATCH-301478",
     "notes": "Variant Party Stock Inward (Ram G Bhai)",
     "createdAt": "2026-11-25T07:05:01.342495+00:00",
-    "updatedAt": "2026-11-25T07:05:01.342495+00:00"
+    "updatedAt": "2026-12-19T15:42:59.065Z"
   },
   {
     "id": "c7b11888-45c1-4325-bfa6-bd5a17de1e06",
@@ -103,13 +103,13 @@
     "variantId": null,
     "sku": null,
     "inwardQuantity": 150,
-    "availableQuantity": 150,
+    "availableQuantity": 149,
     "partyCostPrice": 100,
     "sellingPrice": 810,
     "batchNumber": "BATCH-974771",
     "notes": "Party Stock Inward via Product Update (Party)",
     "createdAt": "2026-11-18T19:26:14.782631+00:00",
-    "updatedAt": "2026-12-08T17:01:09.021Z"
+    "updatedAt": "2026-12-19T15:42:59.212Z"
   },
   {
     "id": "6ae25644-c55a-4bac-a5e3-9ab965d2bed5",
@@ -327,13 +327,13 @@
     "variantId": null,
     "sku": null,
     "inwardQuantity": 75,
-    "availableQuantity": 75,
+    "availableQuantity": 74,
     "partyCostPrice": 65,
     "sellingPrice": 225,
     "batchNumber": "BATCH-087377",
     "notes": "Party Stock Inward (Amit Bhai)",
     "createdAt": "2026-11-06T03:18:07.407314+00:00",
-    "updatedAt": "2026-11-06T03:18:07.407314+00:00"
+    "updatedAt": "2026-12-16T03:24:26.398+00:00"
   },
   {
     "id": "35d10a09-2db8-4fc2-b846-9617e0fe62e0",

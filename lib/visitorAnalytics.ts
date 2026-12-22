@@ -45,6 +45,13 @@ export interface MonthlyVisitorStat {
   isPeak: boolean;
 }
 
+export interface YearlyMonthStat {
+  month: string; // YYYY-MM
+  monthName: string; // Jan..Dec
+  fullMonthName: string; // January..December
+  uniqueVisitors: number;
+}
+
 export interface DailyVisitorStat {
   isoDate: string; // YYYY-MM-DD
   date: string; // 03 Dec 2026 (Date only, no time)
@@ -158,10 +165,28 @@ function getMonthWindowKeys(now = new Date()): {
 
 export async function handleGetVisitors(request?: NextRequest): Promise<NextResponse> {
   const requestedMonthParam = request?.nextUrl?.searchParams?.get('month')?.trim() || '';
-  const { windowKeys, currentMonthKey, lastMonthKey, windowStartIso } = getMonthWindowKeys();
+  const requestedYearParam = request?.nextUrl?.searchParams?.get('year')?.trim() || '';
+  const nowIst = getIstParts(new Date());
+  const currentYear = nowIst.year;
+  const availableYears = [currentYear, currentYear - 1];
+  const parsedYear = Number(requestedYearParam);
+  const selectedYear =
+    Number.isInteger(parsedYear) && parsedYear >= currentYear - 5 && parsedYear <= currentYear
+      ? parsedYear
+      : currentYear;
 
+  const yearlyKeys = Array.from({ length: 12 }, (_, idx) => {
+    const mm = String(idx + 1).padStart(2, '0');
+    return `${selectedYear}-${mm}`;
+  });
+  const yearStartIso = new Date(Date.UTC(selectedYear, 0, 1, 0, 0, 0, 0) - IST_OFFSET_MS).toISOString();
+
+  const { windowKeys, currentMonthKey, lastMonthKey, windowStartIso } = getMonthWindowKeys();
+  const queryStartIso = yearStartIso < windowStartIso ? yearStartIso : windowStartIso;
+
+  const validSelectableKeys = new Set([...windowKeys, ...yearlyKeys]);
   const selectedMonthKey =
-    /^\d{4}-\d{2}$/.test(requestedMonthParam) && windowKeys.includes(requestedMonthParam)
+    /^\d{4}-\d{2}$/.test(requestedMonthParam) && validSelectableKeys.has(requestedMonthParam)
       ? requestedMonthParam
       : currentMonthKey;
 
@@ -169,7 +194,7 @@ export async function handleGetVisitors(request?: NextRequest): Promise<NextResp
     try {
       const supabase = getServiceSupabase();
 
-      // Fetch all visits inside the 6-months-before + current-month window (paginated to bypass 1,000-row cap)
+      // Fetch visits covering both the 6-month rolling window and the selected Jan–Dec year
       const rowsInWindow: Array<{ visitor_id: string; path: string; visited_at: string }> = [];
 
       for (let page = 0; page < MAX_PAGES; page++) {
@@ -179,7 +204,7 @@ export async function handleGetVisitors(request?: NextRequest): Promise<NextResp
         const { data, error } = await supabase
           .from('website_visits')
           .select('visitor_id, path, visited_at')
-          .gte('visited_at', windowStartIso)
+          .gte('visited_at', queryStartIso)
           .order('visited_at', { ascending: false })
           .range(from, to);
 
@@ -206,6 +231,10 @@ export async function handleGetVisitors(request?: NextRequest): Promise<NextResp
       for (const mk of windowKeys) {
         monthBuckets.set(mk, { unique: new Set<string>(), total: 0 });
       }
+      const yearlyBuckets = new Map<string, Set<string>>();
+      for (const mk of yearlyKeys) {
+        yearlyBuckets.set(mk, new Set<string>());
+      }
 
       // Daily & visitor-date aggregation for selectedMonthKey (date only, no time)
       const dailyBuckets = new Map<string, { displayDate: string; unique: Set<string>; total: number }>();
@@ -225,6 +254,11 @@ export async function handleGetVisitors(request?: NextRequest): Promise<NextResp
         if (bucket) {
           bucket.total += 1;
           bucket.unique.add(row.visitor_id);
+        }
+
+        const yearlySet = yearlyBuckets.get(parts.monthKey);
+        if (yearlySet) {
+          yearlySet.add(row.visitor_id);
         }
 
         if (parts.monthKey === selectedMonthKey) {
@@ -282,10 +316,28 @@ export async function handleGetVisitors(request?: NextRequest): Promise<NextResp
         };
       });
 
+      const yearlyMonths: YearlyMonthStat[] = yearlyKeys.map((mk, idx) => ({
+        month: mk,
+        monthName: MONTH_NAMES_SHORT[idx],
+        fullMonthName: MONTH_NAMES_FULL[idx],
+        uniqueVisitors: yearlyBuckets.get(mk)?.size || 0,
+      }));
+
       const currentMonthStat = monthlyHistory.find((m) => m.month === currentMonthKey)!;
       const lastMonthStat = monthlyHistory.find((m) => m.month === lastMonthKey)!;
       const peakMonthStat = monthlyHistory.find((m) => m.month === peakMonthKey)!;
-      const selectedMonthStat = monthlyHistory.find((m) => m.month === selectedMonthKey) || currentMonthStat;
+      const selectedMonthMeta = buildMonthMetadata(selectedMonthKey);
+      const selectedMonthStat =
+        monthlyHistory.find((m) => m.month === selectedMonthKey) || {
+          month: selectedMonthKey,
+          label: selectedMonthMeta.label,
+          shortLabel: selectedMonthMeta.shortLabel,
+          uniqueVisitors: yearlyBuckets.get(selectedMonthKey)?.size || 0,
+          totalVisits: 0,
+          isCurrentMonth: selectedMonthKey === currentMonthKey,
+          isLastMonth: selectedMonthKey === lastMonthKey,
+          isPeak: false,
+        };
 
       const dailyBreakdown: DailyVisitorStat[] = Array.from(dailyBuckets.entries())
         .sort((a, b) => b[0].localeCompare(a[0]))
@@ -306,6 +358,9 @@ export async function handleGetVisitors(request?: NextRequest): Promise<NextResp
           uniqueVisitors: currentMonthStat.uniqueVisitors,
           totalVisits: currentMonthStat.totalVisits,
           todayVisitors: todayUniqueSet.size,
+          selectedYear,
+          availableYears,
+          yearlyMonths,
           currentMonth: currentMonthStat,
           lastMonth: lastMonthStat,
           peakMonth: peakMonthStat,
@@ -339,6 +394,12 @@ export async function handleGetVisitors(request?: NextRequest): Promise<NextResp
       isPeak: isCurrent && local.uniqueVisitors.length > 0,
     };
   });
+  const yearlyMonths: YearlyMonthStat[] = yearlyKeys.map((mk, idx) => ({
+    month: mk,
+    monthName: MONTH_NAMES_SHORT[idx],
+    fullMonthName: MONTH_NAMES_FULL[idx],
+    uniqueVisitors: mk === currentMonthKey ? local.uniqueVisitors.length : 0,
+  }));
   const currentMonthStat = monthlyHistory[monthlyHistory.length - 1];
   const lastMonthStat = monthlyHistory[monthlyHistory.length - 2];
 
@@ -347,6 +408,9 @@ export async function handleGetVisitors(request?: NextRequest): Promise<NextResp
       uniqueVisitors: local.uniqueVisitors.length,
       totalVisits: local.totalVisits,
       todayVisitors: 0,
+      selectedYear,
+      availableYears,
+      yearlyMonths,
       currentMonth: currentMonthStat,
       lastMonth: lastMonthStat,
       peakMonth: currentMonthStat,

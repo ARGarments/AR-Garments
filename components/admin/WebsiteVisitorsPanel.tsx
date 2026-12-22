@@ -26,6 +26,13 @@ interface MonthlyVisitorStat {
   isPeak: boolean;
 }
 
+interface YearlyMonthStat {
+  month: string;
+  monthName: string;
+  fullMonthName: string;
+  uniqueVisitors: number;
+}
+
 interface DailyVisitorStat {
   isoDate: string;
   date: string;
@@ -45,6 +52,9 @@ interface VisitorAnalyticsPayload {
   uniqueVisitors: number;
   totalVisits: number;
   todayVisitors: number;
+  selectedYear?: number;
+  availableYears?: number[];
+  yearlyMonths?: YearlyMonthStat[];
   currentMonth: MonthlyVisitorStat;
   lastMonth: MonthlyVisitorStat;
   peakMonth: MonthlyVisitorStat;
@@ -62,20 +72,27 @@ interface WebsiteVisitorsPanelProps {
 export default function WebsiteVisitorsPanel({ onClose }: WebsiteVisitorsPanelProps) {
   const [data, setData] = useState<VisitorAnalyticsPayload | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>('');
+  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadAnalytics = useCallback(async (monthParam?: string) => {
+  const loadAnalytics = useCallback(async (monthParam?: string, yearParam?: number) => {
     setLoading(true);
     setError(null);
     try {
-      const qs = monthParam ? `?month=${encodeURIComponent(monthParam)}&_t=${Date.now()}` : `?_t=${Date.now()}`;
-      const res = await fetch(`/api/site-visit${qs}`, { cache: 'no-store' });
+      const params = new URLSearchParams();
+      if (monthParam) params.set('month', monthParam);
+      if (yearParam) params.set('year', String(yearParam));
+      params.set('_t', String(Date.now()));
+      const res = await fetch(`/api/site-visit?${params.toString()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error('Failed to load visitor analytics');
       const json: VisitorAnalyticsPayload = await res.json();
       setData(json);
       if (!monthParam && json.selectedMonth?.month) {
         setSelectedMonth(json.selectedMonth.month);
+      }
+      if (!yearParam && json.selectedYear) {
+        setSelectedYear(json.selectedYear);
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to fetch visitor stats');
@@ -85,8 +102,8 @@ export default function WebsiteVisitorsPanel({ onClose }: WebsiteVisitorsPanelPr
   }, []);
 
   useEffect(() => {
-    loadAnalytics(selectedMonth || undefined);
-  }, [selectedMonth, loadAnalytics]);
+    loadAnalytics(selectedMonth || undefined, selectedYear);
+  }, [selectedMonth, selectedYear, loadAnalytics]);
 
   const current = data?.currentMonth;
   const last = data?.lastMonth;
@@ -123,7 +140,7 @@ export default function WebsiteVisitorsPanel({ onClose }: WebsiteVisitorsPanelPr
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => loadAnalytics(selectedMonth || undefined)}
+            onClick={() => loadAnalytics(selectedMonth || undefined, selectedYear)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition disabled:opacity-50"
           >
@@ -243,6 +260,72 @@ export default function WebsiteVisitorsPanel({ onClose }: WebsiteVisitorsPanelPr
                 </div>
               </div>
             </div>
+
+            {/* ── 1-Year Jan–Dec Monthly Traffic (Numbers Only) ───────────────── */}
+            {Array.isArray(data.yearlyMonths) && data.yearlyMonths.length > 0 && (
+              <div className="rounded-2xl border border-gray-200 p-5 bg-white space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                      <Calendar size={16} className="text-[#083028]" />
+                      1-Year Monthly Visitor Traffic (Jan – Dec {data.selectedYear || selectedYear})
+                    </h3>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      Monthly visitor count from January to December (number only). Click any month to view details below.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 self-start sm:self-auto">
+                    {(data.availableYears || [selectedYear]).map((yr) => (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setSelectedYear(yr)}
+                        className={`px-3 py-1 rounded-lg text-xs font-bold border transition ${
+                          (data.selectedYear || selectedYear) === yr
+                            ? 'bg-[#083028] text-white border-[#083028]'
+                            : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        {yr}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2">
+                  {data.yearlyMonths.map((ym) => {
+                    const isSelected = ym.month === (data.selectedMonth?.month || selectedMonth);
+                    return (
+                      <button
+                        key={ym.month}
+                        type="button"
+                        onClick={() => setSelectedMonth(ym.month)}
+                        className={`rounded-xl px-2.5 py-3 border text-center transition-all ${
+                          isSelected
+                            ? 'bg-[#083028] text-white border-[#083028] shadow-xs'
+                            : 'bg-gray-50/70 text-gray-900 border-gray-200 hover:border-[#083028]/50 hover:bg-white'
+                        }`}
+                      >
+                        <span
+                          className={`block text-[11px] font-bold uppercase tracking-wider ${
+                            isSelected ? 'text-emerald-200' : 'text-gray-500'
+                          }`}
+                        >
+                          {ym.monthName}
+                        </span>
+                        <span
+                          className={`block mt-1 text-lg font-black leading-none tabular-nums ${
+                            isSelected ? 'text-white' : 'text-[#083028]'
+                          }`}
+                        >
+                          {ym.uniqueVisitors.toLocaleString('en-IN')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* ── 6 Months Before + Current Month Comparison ──────────────────── */}
             <div className="rounded-2xl border border-gray-200 p-5 bg-gray-50/50 space-y-4">

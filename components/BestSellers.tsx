@@ -28,6 +28,9 @@ export default function BestSellers() {
           name: d.name as string,
           price: d.price as string,
           numericPrice: d.numeric_price as number,
+          pricePerPiece: Number(d.price_per_piece || 0),
+          piecesPerSet: Number(d.pieces_per_set || 1),
+          totalSetPrice: Number(d.total_set_price || 0),
           category: d.category as string,
           image: d.image as string,
           stock: typeof d.effective_stock === 'number'
@@ -116,7 +119,23 @@ export default function BestSellers() {
                     <Link href={getProductPath({ id: product.id, name: product.name })} className="block">
                       <h3 className="font-bold text-gray-900 text-xs sm:text-sm md:text-base leading-snug mb-1 line-clamp-2 hover:text-[#083028] transition-colors">{product.name}</h3>
                     </Link>
-                    <p className="text-xs sm:text-sm md:text-base font-bold text-[#083028] mb-2 sm:mb-3">{product.price}</p>
+                    <p className="text-xs sm:text-sm md:text-base font-bold text-[#083028] mb-2 sm:mb-3">
+                      {(() => {
+                        const pcs = Math.max(1, Number(product.piecesPerSet || 1));
+                        const baseTotal = Number(product.totalSetPrice || 0) || Number(product.numericPrice || 0);
+                        const perPiece =
+                          Number(product.pricePerPiece || 0) > 0
+                            ? Number(product.pricePerPiece)
+                            : pcs > 1 && baseTotal > 0
+                            ? Math.round(baseTotal / pcs)
+                            : Number(product.numericPrice || 0);
+                        return perPiece > 0 ? (
+                          <>₹{perPiece.toLocaleString('en-IN')} <span className="text-[10px] font-semibold text-gray-500">/ pc</span></>
+                        ) : (
+                          product.price
+                        );
+                      })()}
+                    </p>
                   </div>
                   {/* Action buttons */}
                   {isOutOfStock ? (

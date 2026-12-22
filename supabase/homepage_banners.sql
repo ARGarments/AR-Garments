@@ -16,11 +16,15 @@ CREATE TABLE IF NOT EXISTS public.homepage_banners (
     button_text   TEXT NOT NULL DEFAULT 'Shop Collection →',
     button_link   TEXT NOT NULL DEFAULT '/category',
     image         TEXT NOT NULL,
+    mobile_image  TEXT NOT NULL DEFAULT '',
     deleted       BOOLEAN NOT NULL DEFAULT false,
     sort_order    INTEGER NOT NULL DEFAULT 1,
     created_at    TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at    TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+ALTER TABLE public.homepage_banners
+  ADD COLUMN IF NOT EXISTS mobile_image TEXT NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_homepage_banners_sort_order
   ON public.homepage_banners (sort_order ASC);

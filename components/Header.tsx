@@ -3,11 +3,10 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowLeft, Search, User, ShoppingBag, ChevronDown, Heart, MapPin, Navigation, X, Check, Loader2 } from 'lucide-react';
+import { ArrowLeft, Search, User, ChevronDown, Heart, MapPin, Navigation, X, Check, Loader2 } from 'lucide-react';
 import { useShippingSettings } from '@/context/ShippingSettingsContext';
 import { calculateZoneDelivery, DEFAULT_ZONE_SETTINGS } from '@/lib/zoneShipping';
 import { useAuth } from '@/context/AuthContext';
-import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 import SearchModal from '@/components/SearchModal';
 import UserNotificationBell from '@/components/UserNotificationBell';
@@ -187,7 +186,6 @@ export default function Header({ categoryMobileMode }: HeaderProps) {
   };
 
   const activeZone = calculateZoneDelivery(0, userPincode, zoneSettings && zoneSettings.length > 0 ? zoneSettings : DEFAULT_ZONE_SETTINGS);
-  const { totalCount } = useCart();
   const { wishlistCount } = useWishlist();
 
   useEffect(() => {
@@ -337,7 +335,7 @@ export default function Header({ categoryMobileMode }: HeaderProps) {
             </Link>
           </nav>
 
-          {/* Right items: About Us, Contact Us, Search, Wishlist, Account, Cart */}
+          {/* Right items: Location, Search, Wishlist, Notifications, Account */}
           <div className="flex items-center gap-1.5 sm:gap-2.5">
             {/* Mobile About Us & Contact Us links (on desktop they appear in main nav) */}
 
@@ -408,21 +406,6 @@ export default function Header({ categoryMobileMode }: HeaderProps) {
             >
               <User size={16} className="sm:w-[18px] sm:h-[18px]" />
             </Link>
-
-            {/* Shopping Bag Button (Desktop only, mobile has bottom widget) */}
-            <Link
-              href="/cart"
-              className="micro-icon relative w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-gray-200/80 bg-white hover:-translate-y-0.5 hover:border-[#083028]/25 hover:bg-gray-50 hover:shadow-md hidden lg:flex items-center justify-center text-gray-700 hover:text-[#083028] transition-all shadow-xs flex-shrink-0"
-              aria-label={`Shopping Bag with ${totalCount} items`}
-              title="Shopping Bag"
-            >
-              <ShoppingBag size={18} />
-              {totalCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 bg-[#083028] text-white text-[10px] font-bold rounded-full flex items-center justify-center border-2 border-white animate-in zoom-in-75 duration-200">
-                  {totalCount > 99 ? '99+' : totalCount}
-                </span>
-              )}
-            </Link>
           </div>
         </div>
       </div>
@@ -449,18 +432,6 @@ export default function Header({ categoryMobileMode }: HeaderProps) {
           >
             <Search size={21} />
           </button>
-          <Link
-            href="/cart"
-            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-900 transition hover:bg-gray-100"
-            aria-label={`Shopping bag with ${totalCount} items`}
-          >
-            <ShoppingBag size={21} />
-            {totalCount > 0 && (
-              <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-white bg-red-500 px-0.5 text-[9px] font-bold leading-none text-white">
-                {totalCount > 99 ? '99+' : totalCount}
-              </span>
-            )}
-          </Link>
         </div>
       )}
 
@@ -503,7 +474,9 @@ export default function Header({ categoryMobileMode }: HeaderProps) {
                     {userCity} {userPincode ? '(' + userPincode + ')' : ''}
                   </p>
                   <p className="text-xs text-emerald-700 font-semibold mt-0.5">
-                    {activeZone.zone.zoneName} • {activeZone.zone.isActive ? 'Free delivery above ₹' + activeZone.zone.freeDeliveryThreshold.toLocaleString('en-IN') : 'Standard Delivery ₹' + activeZone.zone.standardDeliveryFee}
+                    {activeZone.zone.isActive && activeZone.zone.freeDeliveryThreshold > 0
+                      ? 'Free transport above ₹' + activeZone.zone.freeDeliveryThreshold.toLocaleString('en-IN')
+                      : 'Transport Charges ₹' + activeZone.zone.standardDeliveryFee}
                   </p>
                 </div>
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-white">

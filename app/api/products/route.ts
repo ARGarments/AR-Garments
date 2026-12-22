@@ -120,7 +120,7 @@ export async function GET(request: Request) {
   const supabase = getAdminClient();
   const isCardView = (isNewArrival === 'true' || isBestSeller === 'true') && !searchParams.get('full');
   const selectColumns = isCardView
-    ? 'id, name, price, numeric_price, category, category_id, subcategory_id, image, stock, active, is_new_arrival, is_best_seller, sort_order, delivery_type, delivery_charge_amount'
+    ? 'id, name, price, numeric_price, price_per_piece, pieces_per_set, total_set_price, category, category_id, subcategory_id, image, stock, active, is_new_arrival, is_best_seller, sort_order, delivery_type, delivery_charge_amount'
     : '*';
 
   let query = supabase.from('products').select(selectColumns).order('sort_order');

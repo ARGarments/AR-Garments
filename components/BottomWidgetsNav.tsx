@@ -46,8 +46,8 @@ function BottomWidgetsNavInner() {
       badge: undefined as number | undefined,
     },
     {
-      id: 'kart',
-      label: 'Kart',
+      id: 'cart',
+      label: 'cart',
       href: '/cart',
       icon: ShoppingCart,
       isActive: isCartActive,

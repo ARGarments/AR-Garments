@@ -20,37 +20,69 @@ export default function CollectionBanners({ banners }: { banners?: HomepageBanne
             visible.length > 1 ? 'md:grid-cols-2' : ''
           } gap-4 sm:gap-6`}
         >
-          {visible.map((item) => (
-            <Link
-              key={item.id}
-              href={item.buttonLink || '/category'}
-              className="premium-card relative h-[180px] sm:h-[240px] md:h-[300px] rounded-xl sm:rounded-2xl overflow-hidden group cursor-pointer block"
-            >
-              <Image
-                src={item.image || '/home-images/hero-image6.jpg'}
-                alt={item.title.replace('\n', ' ')}
-                fill
-                className="premium-image object-cover object-top"
-              />
-              {/* Minimal left gradient only for text readability */}
-              <div className="absolute inset-0 bg-gradient-to-r from-black/55 via-black/20 to-transparent" />
-              <div className="absolute inset-0 p-4 sm:p-6 flex flex-col justify-between">
-                <div>
-                  <h3 className="text-lg sm:text-2xl md:text-3xl font-bold text-white mb-0.5 sm:mb-1 drop-shadow whitespace-pre-line">
-                    {item.title}
-                  </h3>
-                  {item.subtitle && (
-                    <p className="text-gray-200 text-xs sm:text-sm drop-shadow">{item.subtitle}</p>
-                  )}
+          {visible.map((item) => {
+            const desktopImage = item.image || '/home-images/hero-image6.jpg';
+            const mobileImage = item.mobileImage?.trim();
+            const altText = item.title.replace(/\n/g, ' ');
+
+            return (
+              <Link
+                key={item.id}
+                href={item.buttonLink || '/category'}
+                className="premium-card relative rounded-xl sm:rounded-2xl overflow-hidden group cursor-pointer block bg-[#1e1d1a]"
+              >
+                {mobileImage ? (
+                  <>
+                    <Image
+                      src={mobileImage}
+                      alt={altText}
+                      width={1200}
+                      height={650}
+                      sizes="100vw"
+                      className="premium-image block sm:hidden w-full h-auto min-h-[150px] max-h-[280px] object-cover object-top"
+                    />
+                    <Image
+                      src={desktopImage}
+                      alt={altText}
+                      width={1600}
+                      height={688}
+                      sizes="(max-width: 768px) 100vw, 50vw"
+                      className="premium-image hidden sm:block w-full sm:h-[240px] md:h-[300px] object-cover object-top"
+                    />
+                  </>
+                ) : (
+                  <Image
+                    src={desktopImage}
+                    alt={altText}
+                    width={1600}
+                    height={688}
+                    sizes="(max-width: 768px) 100vw, 50vw"
+                    className="premium-image w-full h-auto min-h-[150px] max-h-[260px] sm:max-h-none sm:h-[240px] md:h-[300px] object-cover object-top"
+                  />
+                )}
+
+                {/* Minimal left gradient only for text readability */}
+                <div className="absolute inset-0 w-[78%] sm:w-full bg-gradient-to-r from-black/60 via-black/25 to-transparent pointer-events-none" />
+                <div className="absolute inset-0 p-4 sm:p-6 flex flex-col justify-between">
+                  <div className="max-w-[64%] sm:max-w-[70%]">
+                    <h3 className="text-base min-[390px]:text-lg sm:text-2xl md:text-3xl font-bold text-white mb-0.5 sm:mb-1 drop-shadow whitespace-pre-line">
+                      {item.title}
+                    </h3>
+                    {item.subtitle && (
+                      <p className="text-gray-200 text-[11px] sm:text-sm drop-shadow line-clamp-2">
+                        {item.subtitle}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <span className="inline-flex items-center gap-1 bg-[#083028] hover:bg-[#051e19] border border-white/30 text-white px-3 sm:px-5 py-1.5 sm:py-2 rounded-lg font-semibold transition-colors text-[11px] sm:text-sm shadow-md">
+                      {item.buttonText || 'Shop Collection →'}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <span className="inline-flex items-center gap-1 bg-[#083028] hover:bg-[#051e19] border border-white/30 text-white px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-lg font-semibold transition-colors text-xs sm:text-sm shadow-md">
-                    {item.buttonText || 'Shop Collection →'}
-                  </span>
-                </div>
-              </div>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
       </div>
     </section>

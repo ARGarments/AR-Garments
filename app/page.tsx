@@ -13,6 +13,7 @@ import Footer from "@/components/Footer";
 import { getServiceSupabase } from "@/lib/supabase";
 import { type HeroSlide } from "@/lib/adminData";
 import { readHomepageBanners } from "@/lib/homepageBanners";
+import { readPromotionalBanners } from "@/lib/promotionalBanners";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -49,9 +50,10 @@ async function getInitialHeroSlides(): Promise<HeroSlide[] | undefined> {
 }
 
 export default async function Home() {
-  const [heroSlides, banners] = await Promise.all([
+  const [heroSlides, banners, promoBanners] = await Promise.all([
     getInitialHeroSlides(),
     readHomepageBanners(),
+    readPromotionalBanners(),
   ]);
 
   const primaryBanner = banners.find((b) => b.id === "new-season");
@@ -67,7 +69,7 @@ export default async function Home() {
       <NewArrivals />
       <CollectionBanners banners={collectionBanners} />
       <BestSellers />
-      <PromotionalBanners />
+      <PromotionalBanners banners={promoBanners} />
       <WhyChooseUs />
       <WhatsAppCommunity />
       <Footer />

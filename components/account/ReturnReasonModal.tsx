@@ -20,6 +20,15 @@ export const RETURN_REASON_OPTIONS = [
   'Quantity mismatch / Short shipment',
 ] as const;
 
+export const CANCEL_REASON_OPTIONS = [
+  'Ordered by mistake',
+  'Need to change delivery address or contact',
+  'Wrong size, colour, or item selected',
+  'Found a better price / another product',
+  'Delivery is taking too long',
+  'Other reason',
+] as const;
+
 export interface ReturnTargetOrder {
   orderId: string;
   actionType: 'return' | 'cancel';
@@ -124,6 +133,9 @@ export default function ReturnReasonModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const targetsSignature = getTargetsSignature(targets);
+  const isCancelMode = targets.length > 0 && targets.every((t) => t.actionType === 'cancel');
+  const activeReasonOptions = isCancelMode ? CANCEL_REASON_OPTIONS : RETURN_REASON_OPTIONS;
+  const defaultReason = activeReasonOptions[0];
 
   useEffect(() => {
     setMounted(true);
@@ -143,13 +155,13 @@ export default function ReturnReasonModal({
       setComments(draft.comments);
       setUploadedUrls(draft.uploadedUrls);
     } else {
-      setSelectedReason(RETURN_REASON_OPTIONS[0]);
+      setSelectedReason(defaultReason);
       setComments('');
       setUploadedUrls([]);
     }
     setError(null);
     setHydratedSignature(targetsSignature);
-  }, [isOpen, targets, targetsSignature, hydratedSignature]);
+  }, [isOpen, targets, targetsSignature, hydratedSignature, defaultReason]);
 
   // Continuously sync active draft ONLY after hydratedSignature commits to state
   useEffect(() => {
@@ -168,7 +180,7 @@ export default function ReturnReasonModal({
     if (submitting) return;
     clearReturnModalDraft();
     setHydratedSignature(null);
-    setSelectedReason(RETURN_REASON_OPTIONS[0]);
+    setSelectedReason(defaultReason);
     setComments('');
     setUploadedUrls([]);
     setError(null);
@@ -274,6 +286,11 @@ export default function ReturnReasonModal({
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers.Authorization = `Bearer ${token}`;
 
+      const reasonText =
+        selectedReason === 'Other reason' && comments.trim()
+          ? comments.trim()
+          : selectedReason;
+
       const results: SubmittedReturnResult[] = [];
       for (const target of targets) {
         const endpoint =
@@ -285,9 +302,9 @@ export default function ReturnReasonModal({
           method: 'POST',
           headers,
           body: JSON.stringify({
-            reason: selectedReason,
+            reason: reasonText,
             comments: comments.trim() || undefined,
-            images: uploadedUrls,
+            images: target.actionType === 'cancel' ? [] : uploadedUrls,
             selectedItems: target.items,
           }),
         });
@@ -296,7 +313,7 @@ export default function ReturnReasonModal({
           throw new Error(
             typeof data.error === 'string'
               ? data.error
-              : `Failed to submit return request for Order #${target.orderId}.`
+              : `Failed to ${target.actionType === 'cancel' ? 'cancel Order' : 'submit return request for Order'} #${target.orderId}.`
           );
         }
 
@@ -312,12 +329,12 @@ export default function ReturnReasonModal({
             cancellationReason:
               typeof data.cancellationReason === 'string'
                 ? data.cancellationReason
-                : selectedReason,
+                : reasonText,
             refundStatus: (data.refundStatus as RefundStatus) || 'not_required',
             refundId: typeof data.refundId === 'string' ? data.refundId : undefined,
             refundedAt: typeof data.refundedAt === 'string' ? data.refundedAt : undefined,
             returnComments: comments.trim() || undefined,
-            returnImages: uploadedUrls,
+            returnImages: [],
             returnItems: target.items,
           });
         } else {
@@ -340,13 +357,17 @@ export default function ReturnReasonModal({
       clearReturnModalDraft();
       setHydratedSignature(null);
       onSubmitted(results);
-      setSelectedReason(RETURN_REASON_OPTIONS[0]);
+      setSelectedReason(defaultReason);
       setUploadedUrls([]);
       setComments('');
       onClose();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to submit return request.'
+        err instanceof Error
+          ? err.message
+          : isCancelMode
+          ? 'Unable to cancel this order.'
+          : 'Unable to submit return request.'
       );
     } finally {
       setSubmitting(false);
@@ -356,7 +377,7 @@ export default function ReturnReasonModal({
   const modalContent = (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-xs sm:p-6">
       <div className="flex h-full w-full flex-col overflow-hidden bg-[#F8FAFC] shadow-2xl sm:h-auto sm:max-h-[85vh] sm:max-w-lg sm:rounded-3xl sm:bg-white">
-        {/* Header (Screenshot 2) */}
+        {/* Header */}
         <div className="flex items-center gap-3 border-b border-gray-200 bg-white px-4 py-3 shrink-0">
           <button
             type="button"
@@ -369,7 +390,7 @@ export default function ReturnReasonModal({
           </button>
           <div className="min-w-0 flex-1">
             <h3 className="text-base sm:text-lg font-bold text-gray-950 leading-tight">
-              Select Return Reason
+              {isCancelMode ? 'Cancel Order' : 'Select Return Reason'}
             </h3>
             <p className="text-xs text-gray-500 font-medium truncate">
               {headerSubtitle}
@@ -392,16 +413,20 @@ export default function ReturnReasonModal({
             {/* Prompt */}
             <div>
               <p className="text-xs sm:text-sm text-gray-700">
-                Why are you returning this item?
+                {isCancelMode
+                  ? 'Why do you want to cancel this order?'
+                  : 'Why are you returning this item?'}
               </p>
               <p className="text-sm sm:text-base font-bold text-gray-950 mt-0.5">
-                Select a reason for return
+                {isCancelMode
+                  ? 'Select a reason for cancellation'
+                  : 'Select a reason for return'}
               </p>
             </div>
 
-            {/* 5 Radio Options */}
+            {/* Radio Options */}
             <div className="space-y-1.5">
-              {RETURN_REASON_OPTIONS.map((option) => {
+              {activeReasonOptions.map((option) => {
                 const isSelected = selectedReason === option;
                 return (
                   <label
@@ -446,81 +471,83 @@ export default function ReturnReasonModal({
               </div>
             )}
 
-            <div className="border-t border-gray-100 pt-2.5 space-y-2.5">
-              <p className="text-xs sm:text-sm font-bold text-gray-950">
-                Upload Damage Photos / Documents
-              </p>
+            {!isCancelMode && (
+              <div className="border-t border-gray-100 pt-2.5 space-y-2.5">
+                <p className="text-xs sm:text-sm font-bold text-gray-950">
+                  Upload Damage Photos / Documents
+                </p>
 
-              <div className="flex items-start gap-3">
-                {/* Upload Dashed Box */}
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploadingFiles || uploadedUrls.length >= 5}
-                  className="flex h-20 w-20 sm:h-22 sm:w-22 shrink-0 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-gray-300 bg-[#F3F4F6] p-1.5 text-center transition hover:bg-gray-200/70 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {uploadingFiles ? (
-                    <Loader2 size={20} className="animate-spin text-[#083028] mb-1" />
-                  ) : (
-                    <ImagePlus size={20} className="text-gray-500 mb-1" />
-                  )}
-                  <span className="text-[10px] font-medium leading-tight text-gray-600">
-                    {uploadingFiles ? 'Uploading...' : 'Upload photo/document'}
-                  </span>
-                </button>
+                <div className="flex items-start gap-3">
+                  {/* Upload Dashed Box */}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadingFiles || uploadedUrls.length >= 5}
+                    className="flex h-20 w-20 sm:h-22 sm:w-22 shrink-0 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-gray-300 bg-[#F3F4F6] p-1.5 text-center transition hover:bg-gray-200/70 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {uploadingFiles ? (
+                      <Loader2 size={20} className="animate-spin text-[#083028] mb-1" />
+                    ) : (
+                      <ImagePlus size={20} className="text-gray-500 mb-1" />
+                    )}
+                    <span className="text-[10px] font-medium leading-tight text-gray-600">
+                      {uploadingFiles ? 'Uploading...' : 'Upload photo/document'}
+                    </span>
+                  </button>
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept="image/*,application/pdf"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,application/pdf"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
 
-                {/* Previews & Helper */}
-                <div className="min-w-0 flex-1">
-                  {uploadedUrls.length > 0 && (
-                    <div className="flex flex-wrap gap-2 mb-2">
-                      {uploadedUrls.map((url, idx) => {
-                        const isPdf = /\.pdf($|\?)/i.test(url);
-                        return (
-                          <div
-                            key={`${url}-${idx}`}
-                            className="relative h-16 w-16 overflow-hidden rounded-xl border border-gray-200 bg-gray-50 shadow-2xs"
-                          >
-                            {isPdf ? (
-                              <div className="flex h-full w-full flex-col items-center justify-center bg-red-50 text-red-700 p-1">
-                                <FileText size={18} />
-                                <span className="text-[9px] font-bold">PDF</span>
-                              </div>
-                            ) : (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={url}
-                                alt={`Damage photo ${idx + 1}`}
-                                className="h-full w-full object-cover"
-                              />
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => removeUploadedFile(idx)}
-                              className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600"
-                              aria-label="Remove file"
+                  {/* Previews & Helper */}
+                  <div className="min-w-0 flex-1">
+                    {uploadedUrls.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mb-2">
+                        {uploadedUrls.map((url, idx) => {
+                          const isPdf = /\.pdf($|\?)/i.test(url);
+                          return (
+                            <div
+                              key={`${url}-${idx}`}
+                              className="relative h-16 w-16 overflow-hidden rounded-xl border border-gray-200 bg-gray-50 shadow-2xs"
                             >
-                              <X size={11} />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <p className="text-xs leading-snug text-gray-500">
-                    Upload up to 5 files. Tap box to upload. ({uploadedUrls.length}/5 uploaded)
-                  </p>
+                              {isPdf ? (
+                                <div className="flex h-full w-full flex-col items-center justify-center bg-red-50 text-red-700 p-1">
+                                  <FileText size={18} />
+                                  <span className="text-[9px] font-bold">PDF</span>
+                                </div>
+                              ) : (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={url}
+                                  alt={`Damage photo ${idx + 1}`}
+                                  className="h-full w-full object-cover"
+                                />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => removeUploadedFile(idx)}
+                                className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600"
+                                aria-label="Remove file"
+                              >
+                                <X size={11} />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <p className="text-xs leading-snug text-gray-500">
+                      Upload up to 5 files. Tap box to upload. ({uploadedUrls.length}/5 uploaded)
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Optional Comments */}
             <div>
@@ -529,7 +556,11 @@ export default function ReturnReasonModal({
                 value={comments}
                 onChange={(e) => setComments(e.target.value.slice(0, 500))}
                 disabled={submitting}
-                placeholder="Add comments or additional details here (optional)"
+                placeholder={
+                  isCancelMode
+                    ? 'Add cancellation details or note here (optional)'
+                    : 'Add comments or additional details here (optional)'
+                }
                 className="w-full resize-none rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs sm:text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:border-[#083028] focus:ring-2 focus:ring-[#083028]/15"
               />
             </div>
@@ -549,10 +580,22 @@ export default function ReturnReasonModal({
             type="button"
             onClick={handleSubmit}
             disabled={submitting || uploadingFiles}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#083028] hover:bg-[#051e19] px-4 py-2.5 sm:py-3 text-sm font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+            className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 sm:py-3 text-sm font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${
+              isCancelMode
+                ? 'bg-red-600 hover:bg-red-700'
+                : 'bg-[#083028] hover:bg-[#051e19]'
+            }`}
           >
             {submitting && <Loader2 size={18} className="animate-spin" />}
-            <span>{submitting ? 'Submitting Return Request...' : 'Submit Return Request'}</span>
+            <span>
+              {isCancelMode
+                ? submitting
+                  ? 'Cancelling Order...'
+                  : 'Confirm Cancel Order'
+                : submitting
+                ? 'Submitting Return Request...'
+                : 'Submit Return Request'}
+            </span>
           </button>
         </div>
       </div>

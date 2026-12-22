@@ -32,18 +32,21 @@ export function ShippingSettingsProvider({ children }: { children: ReactNode }) 
     setError(null);
 
     try {
-      const result = await fetchJson<ZoneShippingSetting[]>('/api/zone-active', { bypassCache: true, ttlMs: 0 });
+      const result = await fetchJson<ZoneShippingSetting[]>(`/api/zone-active?_t=${Date.now()}`, {
+        bypassCache: true,
+        ttlMs: 0,
+      });
 
       if (Array.isArray(result) && result.length > 0) {
         setZoneSettings(result);
-        // Map pan-india or first zone to legacy format for backward compatibility
+        // Map any active zone properly without binding global status to Pan India alone
         const anyActive = result.some((z) => Boolean(z.isActive));
-        const panIndia = result.find((z) => z.id === 'zone_pan_india') || result[0];
+        const referenceZone = result.find((z) => Boolean(z.isActive)) || result.find((z) => z.id === 'zone_pan_india') || result[0];
         setSettings({
-          freeShippingEnabled: anyActive && panIndia.isActive,
-          freeShippingThreshold: panIndia.freeDeliveryThreshold,
-          standardShippingCharge: panIndia.standardDeliveryFee,
-          updatedAt: panIndia.updatedAt || null,
+          freeShippingEnabled: anyActive,
+          freeShippingThreshold: referenceZone.freeDeliveryThreshold,
+          standardShippingCharge: referenceZone.standardDeliveryFee,
+          updatedAt: referenceZone.updatedAt || null,
         });
       } else if (result && typeof result === 'object' && 'freeShippingThreshold' in result) {
         setSettings(result as unknown as ShippingSettings);

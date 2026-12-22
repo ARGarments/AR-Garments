@@ -164,6 +164,47 @@ export function resolveZoneByPincode(
 }
 
 /**
+ * Resolves the active zone for storefront display badges / product cards.
+ * - If a 6-digit pincode is present, strictly resolves by pincode.
+ * - If only a city is present (e.g. Prayagraj / Allahabad vs outside), resolves Zone 1 vs Zone 3.
+ * - If neither pincode nor city has been set yet, returns the first active zone (if any) so turning off Pan India alone does not hide badges for unlocated visitors.
+ */
+export function resolveStorefrontZone(
+  location: { pincode?: string; city?: string } | undefined,
+  settings: ZoneShippingSetting[] = DEFAULT_ZONE_SETTINGS
+): ZoneShippingSetting {
+  const cleanedPin = String(location?.pincode || '').trim().replace(/\D/g, '');
+  if (cleanedPin.length === 6) {
+    return resolveZoneByPincode(cleanedPin, settings);
+  }
+
+  const findZone = (key: string, altNames: string[], fallbackIdx: number) => {
+    return (
+      settings.find((z) => {
+        const idLower = String(z.id || '').toLowerCase();
+        const nameLower = String(z.zoneName || '').toLowerCase();
+        if (idLower === key.toLowerCase()) return true;
+        return altNames.some((alt) => idLower.includes(alt) || nameLower.includes(alt));
+      }) || DEFAULT_ZONE_SETTINGS[fallbackIdx]
+    );
+  };
+
+  const zoneNagarNigam = findZone('zone_nagar_nigam', ['nagar', 'city', 'zone 1', 'zone_1'], 0);
+  const zonePanIndia = findZone('zone_pan_india', ['pan', 'india', 'outside', 'zone 3', 'zone_3'], 2);
+
+  const cleanedCity = String(location?.city || '').trim().toLowerCase();
+  if (cleanedCity) {
+    if (cleanedCity.includes('prayagraj') || cleanedCity.includes('allahabad')) {
+      return zoneNagarNigam;
+    }
+    return zonePanIndia;
+  }
+
+  // No pincode and no city selected yet: show active storefront zone if any zone is active
+  return settings.find((z) => Boolean(z.isActive)) || zonePanIndia;
+}
+
+/**
  * Calculates delivery fee according to the 3-Zone Free Delivery rules:
  * - If pincode is empty or incomplete (< 6 digits) => NOT closed, just show estimated fee (Pan India)
  * - If zone is ON (isActive = true):

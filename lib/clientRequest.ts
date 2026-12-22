@@ -17,7 +17,7 @@ export async function fetchJson<T>(url: string, options?: { ttlMs?: number; bypa
     return pending as Promise<T>;
   }
 
-  const request = fetch(url)
+  const request = fetch(url, bypassCache ? { cache: 'no-store' } : undefined)
     .then(async (response) => {
       if (!response.ok) {
         const body = await response.text();

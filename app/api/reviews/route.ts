@@ -13,6 +13,7 @@ export interface ProductReview {
   status: 'approved' | 'pending' | 'rejected';
   createdAt: string;
   productName?: string;
+  productImage?: string;
 }
 
 // In-memory fallback
@@ -93,6 +94,39 @@ export async function GET(req: NextRequest) {
       const { data, error } = await query;
       if (!error && Array.isArray(data)) {
         const mapped = data.map(mapDbReview);
+
+        // Enrich with product names & thumbnails from products table
+        const uniqueProductIds = Array.from(
+          new Set(mapped.map((r) => r.productId).filter(Boolean))
+        );
+        if (uniqueProductIds.length > 0) {
+          try {
+            const { data: prodRows } = await supabase
+              .from('products')
+              .select('id, name, image')
+              .in('id', uniqueProductIds);
+            if (Array.isArray(prodRows)) {
+              const prodById = new Map(
+                prodRows.map((p: Record<string, unknown>) => [
+                  String(p.id),
+                  {
+                    name: String(p.name || ''),
+                    image: String(p.image || ''),
+                  },
+                ])
+              );
+              for (const rev of mapped) {
+                const prodInfo = prodById.get(rev.productId);
+                if (prodInfo) {
+                  if (prodInfo.name) rev.productName = prodInfo.name;
+                  if (prodInfo.image) rev.productImage = prodInfo.image;
+                }
+              }
+            }
+          } catch {
+            // Non-blocking enrichment
+          }
+        }
 
         if (productId) {
           const summary = computeSummary(mapped);

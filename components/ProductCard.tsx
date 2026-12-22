@@ -7,7 +7,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useCart } from '@/context/CartContext';
 import { useShippingSettings } from '@/context/ShippingSettingsContext';
-import { calculateZoneDelivery, DEFAULT_ZONE_SETTINGS } from '@/lib/zoneShipping';
+import { calculateZoneDelivery, DEFAULT_ZONE_SETTINGS, resolveStorefrontZone } from '@/lib/zoneShipping';
 import { Truck } from 'lucide-react';
 import { useWishlist } from '@/context/WishlistContext';
 import { useZonePriceRules } from '@/context/ZonePriceRulesContext';
@@ -19,6 +19,9 @@ export interface Product {
   name: string;
   price: string;
   numericPrice?: number;
+  pricePerPiece?: number;
+  piecesPerSet?: number;
+  totalSetPrice?: number;
   category?: string;
   categoryId?: string;
   subcategoryId?: string;
@@ -70,6 +73,13 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
   }, []);
 
   const numericPrice = product.numericPrice || Number(String(product.price).replace(/[^0-9.]/g, '')) || 0;
+  const piecesPerSet = Math.max(1, Number(product.piecesPerSet || 1));
+  const rawPerPiece =
+    Number(product.pricePerPiece || 0) > 0
+      ? Number(product.pricePerPiece)
+      : piecesPerSet > 1 && (Number(product.totalSetPrice || 0) || numericPrice) > 0
+      ? Math.round((Number(product.totalSetPrice || 0) || numericPrice) / piecesPerSet)
+      : numericPrice;
 
   // ── Zone Price Markup ──────────────────────────────────────────────────────
   const { getZonePrice } = useZonePriceRules();
@@ -85,21 +95,40 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
     null,
     { pincode: userLocation.pincode, city: userLocation.city }
   );
+  const perPieceZonePrice = getZonePrice(
+    rawPerPiece,
+    {
+      categoryId: product.categoryId,
+      categoryName: product.category,
+      category: product.category,
+      subcategoryId: product.subcategoryId,
+      subcategoryName: product.subcategoryName,
+    },
+    null,
+    { pincode: userLocation.pincode, city: userLocation.city }
+  );
   const showZoneMarkup = zonePrice.hasRule && zonePrice.displayPrice !== numericPrice;
   const currentPrice = showZoneMarkup ? zonePrice.displayPrice : numericPrice;
+  const displayPerPiece = showZoneMarkup ? perPieceZonePrice.displayPrice : rawPerPiece;
 
   // Dynamic Zone Free Delivery calculation using admin-set freeDeliveryThreshold
   const activeZoneSettings = zoneSettings && zoneSettings.length > 0 ? zoneSettings : DEFAULT_ZONE_SETTINGS;
+  const matchedStorefrontZone = resolveStorefrontZone(userLocation, activeZoneSettings);
   const zoneResult = calculateZoneDelivery(
     currentPrice,
     userLocation.pincode,
     activeZoneSettings
   );
+  const isDeliveryTagVisible = Boolean(matchedStorefrontZone.isActive);
 
   // Delivery type override logic:
   // 'standard' (default) -> Free Delivery green tag
   // 'low_margin' -> + Delivery orange tag
   const isLowMargin = (product.deliveryType || product.delivery_type) === 'low_margin';
+  const showDiscountBadge =
+    !isLowMargin &&
+    showZoneMarkup &&
+    (zonePrice.discountPercent > 0 || zonePrice.markupDirection === 'decrease');
   const resolvedStock =
     typeof product.effectiveStock === 'number'
       ? product.effectiveStock
@@ -188,11 +217,6 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
 
         {/* Content area */}
         <div className="p-2.5 sm:p-4">
-          {product.category && (
-            <p className="text-[10px] sm:text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-0.5 sm:mb-1">
-              {product.category}
-            </p>
-          )}
           <h3 className="font-bold text-gray-900 text-xs sm:text-sm md:text-base leading-snug mb-1 sm:mb-2 line-clamp-2 group-hover:text-[#083028] transition-colors">
             {product.name}
           </h3>
@@ -200,100 +224,101 @@ export default function ProductCard({ product, onAddToCart }: ProductCardProps) 
           <div className="mb-1 sm:mb-2">
             <div className="flex items-start justify-between gap-1">
               <div className="min-w-0">
-                {/* Show zone-computed price if a rule applies */}
-                {!isLowMargin && showZoneMarkup ? (
+                {/* Always display Per-Piece Price Rate on cards */}
+                {showDiscountBadge ? (
                   <div className="flex items-baseline gap-1 flex-wrap">
                     <p className="text-xs sm:text-sm md:text-base font-black text-[#083028]">
-                      ₹{zonePrice.displayPrice.toLocaleString('en-IN')}
+                      ₹{displayPerPiece.toLocaleString('en-IN')}
+                      <span className="text-[10px] font-semibold text-gray-500 ml-0.5">/ pc</span>
                     </p>
                     <p className="text-[9px] sm:text-[10px] font-medium text-gray-400 line-through">
-                      {product.price}
+                      ₹{rawPerPiece.toLocaleString('en-IN')}
                     </p>
                   </div>
                 ) : (
                   <p className="text-xs sm:text-sm md:text-base font-bold text-[#083028]">
-                    {product.price}
+                    {displayPerPiece > 0
+                      ? <>₹{displayPerPiece.toLocaleString('en-IN')}<span className="text-[10px] font-semibold text-gray-500 ml-0.5">/ pc</span></>
+                      : product.price}
                   </p>
                 )}
               </div>
               <div className="flex flex-col items-end gap-0.5 shrink-0">
-                {/* Zone markup / discount badge */}
-                {!isLowMargin && showZoneMarkup && (
+                {/* Discount badge only (never show price increase badge) */}
+                {showDiscountBadge && (
                   <span className={`inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded border ${
                     zonePrice.discountPercent > 0
                       ? 'text-blue-700 bg-blue-50 border-blue-200/60'
-                      : zonePrice.markupDirection === 'increase'
-                      ? 'text-amber-700 bg-amber-50 border-amber-200/60'
                       : 'text-red-700 bg-red-50 border-red-200/60'
                   }`}>
                     {zonePrice.discountPercent > 0 ? (
                       <>{zonePrice.discountPercent}% OFF</>
-                    ) : zonePrice.markupDirection === 'increase' ? (
-                      <><TrendingUp size={9} className="shrink-0" />+{zonePrice.markupPercent}%</>
                     ) : (
                       <><TrendingDown size={9} className="shrink-0" />-{zonePrice.markupPercent}%</>
                     )}
                   </span>
                 )}
-                {/* Delivery badge: green when standard (free delivery), orange (+ Delivery) when low margin */}
-                {!isLowMargin ? (
-                  <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/60">
-                    <Truck size={10} className="shrink-0" />
-                    <span>Free Delivery</span>
-                  </span>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setShowDeliveryTooltip((prev) => !prev);
-                      }}
-                      className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 px-1.5 py-0.5 rounded border border-orange-200/70 cursor-pointer transition-colors"
-                      aria-expanded={showDeliveryTooltip}
-                    >
-                      <Package size={10} className="shrink-0 text-orange-600" />
-                      <span>+ Delivery</span>
-                      <Info size={10} className="shrink-0 text-orange-500" />
-                    </button>
+                {/* Delivery badge: only shown when customer's zone is ON; green when standard, orange (+ Delivery) when low margin */}
+                {isDeliveryTagVisible && (
+                  !isLowMargin ? (
+                    <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/60">
+                      <Truck size={10} className="shrink-0" />
+                      <span>Free Delivery</span>
+                    </span>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setShowDeliveryTooltip((prev) => !prev);
+                        }}
+                        className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 px-1.5 py-0.5 rounded border border-orange-200/70 cursor-pointer transition-colors"
+                        aria-expanded={showDeliveryTooltip}
+                      >
+                        <Package size={10} className="shrink-0 text-orange-600" />
+                        <span>+ Delivery</span>
+                        <Info size={10} className="shrink-0 text-orange-500" />
+                      </button>
 
-                    {showDeliveryTooltip &&
-                      typeof document !== 'undefined' &&
-                      createPortal(
-                        <div
-                          role="dialog"
-                          aria-label="Delivery eligibility notice"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setShowDeliveryTooltip(false);
-                          }}
-                          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/25 backdrop-blur-[1px] p-3 sm:p-4 animate-in fade-in duration-150"
-                        >
-                          <div className="w-full max-w-xl rounded-2xl sm:rounded-full border-2 border-[#EA8C1E] bg-[#FFF3DF] px-3.5 py-2.5 sm:px-5 sm:py-3 shadow-2xl text-[#8A3B08]">
-                            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                              <div className="flex items-center gap-2 shrink-0 sm:border-r sm:border-[#D97706]/40 sm:pr-3">
-                                <Package size={20} className="shrink-0 text-[#D97706]" strokeWidth={2} />
-                                <span className="h-4 w-px bg-[#D97706]/40" />
-                                <span className="text-sm font-black tracking-tight text-[#8A3B08] whitespace-nowrap">
-                                  + Delivery
-                                </span>
-                              </div>
-                              <div className="min-w-0 text-left leading-snug">
-                                <p className="text-xs sm:text-[13px] font-semibold text-[#7C2D12]">
-                                  Price/value of this item does not count for free delivery
-                                </p>
-                                <p className="text-xs sm:text-[13px] font-semibold text-[#7C2D12] mt-0.5">
-                                  फ्री डिलीवरी के लिए इस सामान के रुपये / वैल्यू नहीं जुड़ेंगे।
-                                </p>
+                      {showDeliveryTooltip &&
+                        typeof document !== 'undefined' &&
+                        createPortal(
+                          <div
+                            role="dialog"
+                            aria-label="Delivery eligibility notice"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setShowDeliveryTooltip(false);
+                            }}
+                            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/25 backdrop-blur-[1px] p-3 sm:p-4 animate-in fade-in duration-150"
+                          >
+                            <div className="w-full max-w-xl rounded-2xl sm:rounded-full border-2 border-[#EA8C1E] bg-[#FFF3DF] px-3.5 py-2.5 sm:px-5 sm:py-3 shadow-2xl text-[#8A3B08]">
+                              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                                <div className="flex items-center gap-2 shrink-0 sm:border-r sm:border-[#D97706]/40 sm:pr-3">
+                                  <Package size={20} className="shrink-0 text-[#D97706]" strokeWidth={2} />
+                                  <span className="h-4 w-px bg-[#D97706]/40" />
+                                  <span className="text-sm font-black tracking-tight text-[#8A3B08] whitespace-nowrap">
+                                    + Delivery
+                                  </span>
+                                </div>
+                                <div className="min-w-0 text-left leading-snug">
+                                  <p className="text-xs sm:text-[13px] font-semibold text-[#7C2D12]">
+                                    Price/value of this item does not count for free delivery
+                                  </p>
+                                  <p className="text-xs sm:text-[13px] font-semibold text-[#7C2D12] mt-0.5">
+                                    फ्री डिलीवरी के लिए इस सामान के रुपये / वैल्यू नहीं जुड़ेंगे।
+                                  </p>
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </div>,
-                        document.body
-                      )}
-                  </>
+                          </div>,
+                          document.body
+                        )}
+                    </>
+                  )
                 )}
               </div>
             </div>

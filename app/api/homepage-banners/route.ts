@@ -47,6 +47,7 @@ export async function PATCH(req: NextRequest) {
       buttonText: body.buttonText,
       buttonLink: body.buttonLink,
       image: body.image,
+      mobileImage: body.mobileImage,
       deleted: body.deleted,
     });
 

@@ -5,9 +5,11 @@ import Image from 'next/image';
 import {
   ImagePlus,
   Loader2,
+  Monitor,
   Pencil,
   RotateCcw,
   Save,
+  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
@@ -17,7 +19,8 @@ export default function HomepageBannersManager() {
   const [banners, setBanners] = useState<HomepageBannerItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<HomepageBannerItem | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
+  const [uploadingTarget, setUploadingTarget] = useState<'desktop' | 'mobile' | null>(null);
+  const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('desktop');
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -46,7 +49,10 @@ export default function HomepageBannersManager() {
     loadBanners();
   }, []);
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'desktop' | 'mobile' = 'desktop'
+  ) => {
     const file = e.target.files?.[0];
     if (!file || !editing) return;
     if (!file.type.startsWith('image/')) {
@@ -58,13 +64,13 @@ export default function HomepageBannersManager() {
       return;
     }
 
-    setIsUploading(true);
+    setUploadingTarget(target);
     setErrorMsg('');
     try {
       const fd = new FormData();
       fd.append('file', file);
       fd.append('folder', '/homepage-banners');
-      fd.append('fileName', `banner_${editing.id}_${Date.now()}`);
+      fd.append('fileName', `banner_${editing.id}_${target}_${Date.now()}`);
 
       const res = await fetch('/api/upload', { method: 'POST', body: fd });
       const data = await res.json();
@@ -72,12 +78,23 @@ export default function HomepageBannersManager() {
         throw new Error(data.error || 'ImageKit upload failed');
       }
 
-      setEditing((prev) => (prev ? { ...prev, image: data.url } : null));
-      flash('Image uploaded to ImageKit. Click Save Changes to publish.');
+      setEditing((prev) =>
+        prev
+          ? {
+              ...prev,
+              [target === 'mobile' ? 'mobileImage' : 'image']: data.url,
+            }
+          : null
+      );
+      flash(
+        target === 'mobile'
+          ? 'Mobile image uploaded to ImageKit. Click Save Changes to publish.'
+          : 'Image uploaded to ImageKit. Click Save Changes to publish.'
+      );
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'ImageKit upload failed.');
     } finally {
-      setIsUploading(false);
+      setUploadingTarget(null);
       e.target.value = '';
     }
   };
@@ -88,7 +105,7 @@ export default function HomepageBannersManager() {
       setErrorMsg('Banner title cannot be empty.');
       return;
     }
-    if (editing.image?.startsWith('blob:')) {
+    if (editing.image?.startsWith('blob:') || editing.mobileImage?.startsWith('blob:')) {
       setErrorMsg('Temporary preview URL cannot be saved. Please re-upload to ImageKit.');
       return;
     }
@@ -105,6 +122,7 @@ export default function HomepageBannersManager() {
           buttonText: editing.buttonText,
           buttonLink: editing.buttonLink,
           image: editing.image,
+          mobileImage: editing.mobileImage || '',
           deleted: false,
         }),
       });
@@ -333,15 +351,15 @@ export default function HomepageBannersManager() {
               <label className="block text-xs font-semibold text-gray-600 mb-1.5">
                 Banner Image (ImageKit CDN)
               </label>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
                 <label
-                  className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border-2 border-dashed text-sm font-medium cursor-pointer transition-colors ${
-                    isUploading
+                  className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-dashed text-xs sm:text-sm font-medium cursor-pointer transition-colors shrink-0 ${
+                    uploadingTarget === 'desktop'
                       ? 'border-gray-300 bg-gray-100 text-gray-400 cursor-wait'
                       : 'border-[#083028]/30 bg-white hover:border-[#083028] text-[#083028]'
                   }`}
                 >
-                  {isUploading ? (
+                  {uploadingTarget === 'desktop' ? (
                     <>
                       <Loader2 size={15} className="animate-spin" /> Uploading to ImageKit...
                     </>
@@ -353,8 +371,8 @@ export default function HomepageBannersManager() {
                   <input
                     type="file"
                     accept="image/*"
-                    disabled={isUploading}
-                    onChange={handleImageUpload}
+                    disabled={uploadingTarget !== null}
+                    onChange={(e) => handleImageUpload(e, 'desktop')}
                     className="hidden"
                   />
                 </label>
@@ -369,25 +387,109 @@ export default function HomepageBannersManager() {
               </div>
             </div>
 
+            {/* Optional Mobile Image Upload */}
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Mobile Image <span className="text-gray-400 font-normal">(Optional — auto-scales desktop image responsively if empty)</span>
+              </label>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <label
+                  className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-dashed text-xs sm:text-sm font-medium cursor-pointer transition-colors shrink-0 ${
+                    uploadingTarget === 'mobile'
+                      ? 'border-gray-300 bg-gray-100 text-gray-400 cursor-wait'
+                      : 'border-gray-300 bg-white hover:border-[#083028] text-gray-700'
+                  }`}
+                >
+                  {uploadingTarget === 'mobile' ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" /> Uploading...
+                    </>
+                  ) : (
+                    <>
+                      <Smartphone size={15} /> {editing.mobileImage ? 'Replace Mobile Image' : 'Upload Mobile Image'}
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingTarget !== null}
+                    onChange={(e) => handleImageUpload(e, 'mobile')}
+                    className="hidden"
+                  />
+                </label>
+
+                <input
+                  type="text"
+                  value={editing.mobileImage || ''}
+                  onChange={(e) => setEditing((prev) => (prev ? { ...prev, mobileImage: e.target.value } : null))}
+                  placeholder="Optional mobile-specific image URL"
+                  className="w-full sm:flex-1 sm:min-w-[220px] px-3.5 py-2.5 text-xs border border-gray-300 rounded-xl bg-white focus:outline-none focus:border-[#083028]"
+                />
+
+                {editing.mobileImage && (
+                  <button
+                    type="button"
+                    onClick={() => setEditing((prev) => (prev ? { ...prev, mobileImage: '' } : null))}
+                    className="px-3 py-2 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 shrink-0"
+                  >
+                    Clear Mobile
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Preview */}
             {editing.image && (
-              <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-gray-600 mb-1.5">Live Preview</label>
-                <div className="relative h-44 rounded-2xl overflow-hidden bg-[#1e1d1a]">
-                  <Image
-                    src={editing.image}
+              <div className="md:col-span-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-gray-600">Live Preview</label>
+                  <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode('desktop')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                        previewMode === 'desktop'
+                          ? 'bg-[#083028] text-white'
+                          : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      <Monitor size={12} /> Desktop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode('mobile')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                        previewMode === 'mobile'
+                          ? 'bg-[#083028] text-white'
+                          : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      <Smartphone size={12} /> Mobile
+                    </button>
+                  </div>
+                </div>
+                <div
+                  className={`relative rounded-2xl overflow-hidden bg-[#1e1d1a] transition-all ${
+                    previewMode === 'mobile' ? 'max-w-[360px] mx-auto border-4 border-gray-800' : 'w-full'
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewMode === 'mobile' && editing.mobileImage ? editing.mobileImage : editing.image}
                     alt={editing.title || 'Preview'}
-                    fill
-                    className="object-cover object-top"
-                    sizes="(max-width: 768px) 100vw, 720px"
+                    className={`w-full object-cover object-top ${
+                      previewMode === 'mobile' ? 'h-auto min-h-[140px] max-h-[280px]' : 'h-48'
+                    }`}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/35 to-transparent flex items-center px-6">
-                    <div className="max-w-sm">
-                      <p className="text-white font-serif font-bold text-xl leading-tight whitespace-pre-line">
+                  <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent flex items-center px-5 sm:px-6">
+                    <div className={previewMode === 'mobile' ? 'max-w-[60%]' : 'max-w-sm'}>
+                      <p className={`text-white font-bold leading-tight whitespace-pre-line ${previewMode === 'mobile' ? 'text-base' : 'text-xl'}`}>
                         {editing.title}
                       </p>
-                      <p className="text-white/85 text-xs mt-1.5 line-clamp-2">{editing.subtitle}</p>
-                      <span className="inline-block mt-3 text-xs font-semibold bg-[#083028] text-white px-4 py-1.5 rounded-lg">
+                      {previewMode === 'desktop' && (
+                        <p className="text-white/85 text-xs mt-1.5 line-clamp-2">{editing.subtitle}</p>
+                      )}
+                      <span className="inline-block mt-2.5 text-xs font-semibold bg-[#083028] text-white px-3.5 py-1.5 rounded-lg">
                         {editing.buttonText || 'Shop Collection →'}
                       </span>
                     </div>
@@ -397,10 +499,10 @@ export default function HomepageBannersManager() {
             )}
           </div>
 
-          <div className="flex items-center gap-3 pt-4 border-t border-gray-200">
+          <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-gray-200">
             <button
               onClick={saveBanner}
-              disabled={saving || isUploading || !editing.title.trim()}
+              disabled={saving || uploadingTarget !== null || !editing.title.trim()}
               className="flex items-center gap-2 bg-[#083028] hover:bg-[#051e19] disabled:opacity-50 text-white font-semibold px-6 py-2.5 rounded-xl text-sm transition-colors"
             >
               {saving ? (

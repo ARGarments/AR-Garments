@@ -20,6 +20,8 @@ import { useToast } from '@/context/ToastContext';
 interface Review {
   id: string;
   productId: string;
+  productName?: string;
+  productImage?: string;
   userId: string;
   userName: string;
   userEmail: string;
@@ -126,6 +128,7 @@ export default function AdminReviewsPage() {
       r.userEmail.toLowerCase().includes(query) ||
       r.comment.toLowerCase().includes(query) ||
       (r.title && r.title.toLowerCase().includes(query)) ||
+      (r.productName && r.productName.toLowerCase().includes(query)) ||
       r.productId.toLowerCase().includes(query);
     return matchesStatus && matchesSearch;
   });
@@ -177,7 +180,7 @@ export default function AdminReviewsPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by customer, product ID, or comment..."
+            placeholder="Search by customer, product name, ID, or comment..."
             className="w-full pl-10 pr-4 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#083028]/20 focus:border-[#083028] transition"
           />
         </div>
@@ -234,15 +237,22 @@ export default function AdminReviewsPage() {
                 {filteredReviews.map((r) => (
                   <tr key={r.id} className="hover:bg-gray-50/70 transition">
                     {/* Product */}
-                    <td className="px-6 py-4 align-top">
-                      <Link
-                        href={`/product/${r.productId}`}
-                        target="_blank"
-                        className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#083028] hover:text-[#B8860B] transition-colors bg-gray-100 px-2 py-1 rounded"
-                      >
-                        <span>{r.productId}</span>
-                        <ExternalLink size={11} />
-                      </Link>
+                    <td className="px-6 py-4 align-top max-w-[240px]">
+                      <div className="space-y-1">
+                        <Link
+                          href={`/product/${encodeURIComponent(r.productId)}`}
+                          target="_blank"
+                          className="inline-flex items-start gap-1.5 text-sm font-bold text-[#083028] hover:text-[#B8860B] transition-colors leading-snug"
+                        >
+                          <span className="line-clamp-2">{r.productName || r.productId}</span>
+                          <ExternalLink size={12} className="shrink-0 mt-0.5" />
+                        </Link>
+                        {r.productName && (
+                          <p className="font-mono text-[10px] text-gray-400 truncate">
+                            ID: {r.productId}
+                          </p>
+                        )}
+                      </div>
                     </td>
 
                     {/* Customer */}

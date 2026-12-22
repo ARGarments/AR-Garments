@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, LayoutGrid } from 'lucide-react';
 
 interface ChildCategoryItem {
   id: string;
@@ -66,7 +66,8 @@ const DEFAULT_CATEGORIES: CategoryItem[] = [
   },
 ];
 
-const MAX_VISIBLE_CATEGORIES = 5;
+// 3 categories per row × 3 rows = 9 categories
+const MAX_VISIBLE_CATEGORIES = 9;
 
 export default function ShopByCategory() {
   const [categories, setCategories] = useState<CategoryItem[]>(DEFAULT_CATEGORIES);
@@ -102,82 +103,52 @@ export default function ShopByCategory() {
   const visibleCategories = categories.slice(0, MAX_VISIBLE_CATEGORIES);
 
   return (
-    <section data-reveal className="content-auto-section py-8 sm:py-12 bg-[#F5F1E8]/70">
-      <div className="container mx-auto px-4">
-        {/* Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#C9972B]" />
-              <span className="text-[11px] uppercase tracking-wider font-bold text-[#8A6414]">
-                Curated Selections
-              </span>
-            </div>
-            <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight mt-0.5">
+    <section data-reveal className="content-auto-section py-4 sm:py-6 md:py-7 bg-[#F5F1E8]/70">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        {/* Header Bar matching reference UI */}
+        <div className="flex items-center justify-between gap-2 rounded-full bg-gradient-to-r from-[#083028] via-[#0B4A3D] to-[#083028] px-3.5 py-2 sm:px-5 sm:py-2.5 shadow-md mb-4 sm:mb-5">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <LayoutGrid size={18} className="text-[#F6CE6C] shrink-0 sm:w-5 sm:h-5" />
+            <h2 className="text-sm sm:text-lg md:text-xl font-extrabold text-white tracking-tight truncate">
               Shop by Category
             </h2>
-            <p className="text-xs sm:text-sm text-gray-500 mt-1">
-              Explore our handcrafted collections and premium wholesale ethnic wear.
-            </p>
           </div>
 
-          <div className="flex items-center gap-3 self-end sm:self-center">
-            <Link
-              href="/category"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-white bg-[#083028] hover:bg-[#051e19] px-4 py-2 rounded-xl transition-all shadow-xs hover:shadow-md hover:-translate-y-0.5"
-            >
-              <span>View All</span>
-              <ArrowRight size={14} />
-            </Link>
-          </div>
+          <Link
+            href="/category"
+            className="inline-flex items-center gap-1 rounded-full border border-[#D4AF37]/60 bg-[#0D4D3F] hover:bg-[#146150] px-3 py-1 sm:px-3.5 sm:py-1 text-[11px] sm:text-xs font-bold text-[#F7DA7A] transition-colors shrink-0 whitespace-nowrap"
+          >
+            <span>View All</span>
+            <ArrowRight size={13} />
+          </Link>
         </div>
 
-        {/* Category Cards Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-5">
+        {/* 3x3 on mobile, balanced 4/5 columns on tablet & desktop */}
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-2 sm:gap-3.5 md:gap-4">
           {visibleCategories.map((category, index) => (
-            <div
+            <Link
               key={category.id || `${category.name}-${index}`}
-              className="group rounded-2xl bg-white border border-black/[0.06] hover:border-[#083028]/30 overflow-hidden shadow-xs hover:shadow-xl transition-all duration-300 hover:-translate-y-1.5 flex flex-col"
+              href={category.href}
+              className="group rounded-xl sm:rounded-2xl bg-white border border-black/[0.06] hover:border-[#083028]/35 overflow-hidden shadow-xs hover:shadow-lg transition-all duration-300 hover:-translate-y-1 flex flex-col"
             >
-              {/* Card Image Container */}
-              <Link
-                href={category.href}
-                className="relative block w-full aspect-[4/5] bg-gradient-to-b from-gray-100 to-gray-200 overflow-hidden"
-              >
+              {/* Card Image */}
+              <div className="relative w-full aspect-square bg-gradient-to-b from-gray-100 to-gray-200 overflow-hidden">
                 <Image
                   src={category.image}
                   alt={category.name}
                   fill
-                  className="object-cover object-top group-hover:scale-108 transition-transform duration-500 ease-out"
-                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
+                  className="object-cover object-top group-hover:scale-105 transition-transform duration-500 ease-out"
+                  sizes="(max-width: 640px) 33vw, (max-width: 1024px) 25vw, 20vw"
                 />
-
-                {/* Bottom subtle gradient shadow on image */}
-                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/40 to-transparent opacity-60 group-hover:opacity-80 transition-opacity" />
-              </Link>
-
-              {/* Card Text Info */}
-              <div className="p-3 sm:p-3.5 flex flex-col justify-between flex-1 bg-white">
-                <div>
-                  <Link href={category.href} className="block">
-                    <h3 className="font-extrabold text-gray-900 text-xs sm:text-sm tracking-tight uppercase leading-snug group-hover:text-[#083028] transition-colors line-clamp-1">
-                      {category.name}
-                    </h3>
-                    <p className="text-[11px] text-gray-500 mt-0.5 line-clamp-1">
-                      {category.subtitle}
-                    </p>
-                  </Link>
-                </div>
-
-                <Link
-                  href={category.href}
-                  className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between text-[11px] font-bold text-[#8A6414] group-hover:text-[#083028] transition-colors"
-                >
-                  <span>Explore</span>
-                  <ArrowRight size={12} className="group-hover:translate-x-1 transition-transform" />
-                </Link>
               </div>
-            </div>
+
+              {/* Centered Category Name Bar */}
+              <div className="px-1.5 py-1.5 sm:px-2.5 sm:py-2 bg-white text-center">
+                <h3 className="font-extrabold text-gray-900 text-[9.5px] min-[380px]:text-[10.5px] sm:text-xs tracking-tight uppercase truncate group-hover:text-[#083028] transition-colors">
+                  {category.name}
+                </h3>
+              </div>
+            </Link>
           ))}
         </div>
       </div>
